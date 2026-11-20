@@ -945,17 +945,22 @@ EscapeCharacter ::= SingleEscapeCharacter
            | 'x'
            | 'u'
 
-RegularExpressionLiteral ::= '/' RegularExpressionBody '/' RegularExpressionFlag*
+RegularExpressionLiteral ::= '/' RegularExpressionFirstChar RegularExpressionChar* '/' RegularExpressionFlag*
 
-RegularExpressionBody ::= RegularExpressionBodyChar RegularExpressionBodyChar*
+RegularExpressionFirstChar ::= ( [#x0000-#x0009] | [#x000B-#x000C] | [#x000E-#x0029] | [#x002B-#x002E] | [#x0030-#x005A] | [#x005D-#x2027] | [#x202A-#xFFFF] )
+           | RegularExpressionBackslashSequence
+           | RegularExpressionClass
 
-RegularExpressionBodyChar ::= [#x0000-#x0009]
-           | [#x000B-#x000C]
-           | [#x000E-#x0029]
-           | [#x002B-#x002E]
-           | [#x0030-#x005A]
-           | [#x005C-#x2027]
-           | [#x202A-#xFFFF]
+RegularExpressionChar ::= ( [#x0000-#x0009] | [#x000B-#x000C] | [#x000E-#x002E] | [#x0030-#x005A] | [#x005D-#x2027] | [#x202A-#xFFFF] )
+           | RegularExpressionBackslashSequence
+           | RegularExpressionClass
+
+RegularExpressionBackslashSequence ::= '\' ( [#x0000-#x0009] | [#x000B-#x000C] | [#x000E-#x2027] | [#x202A-#xFFFF] )
+
+RegularExpressionClass ::= '[' RegularExpressionClassChar* ']'
+
+RegularExpressionClassChar ::= ( [#x0000-#x0009] | [#x000B-#x000C] | [#x000E-#x005B] | [#x005E-#x2027] | [#x202A-#xFFFF] )
+           | RegularExpressionBackslashSequence
 
 SourceCharacter ::= .
 

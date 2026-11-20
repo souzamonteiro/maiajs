@@ -7,23 +7,23 @@ const path = require('path');
 const Parser = require('./ecmascript-parser');
 const { ParseTreeCollector, printTree } = require('./parse-tree-collector');
 const { HostRegistry } = require('./ecmascript/host-registry');
-const _asyncIrMod = require('./ecmascript/async-ir');
-function buildAsyncIR(tree, opts) { return _asyncIrMod.buildAsyncIR(tree, opts); }
+const async_ir = require('./ecmascript/async-ir');
+function buildAsyncIR(tree, opts) { return async_ir.buildAsyncIR(tree, opts); }
 const closures = require('./ecmascript/closures');
 const promises = require('./ecmascript/promises');
 const iterators = require('./ecmascript/iterators');
 const atomics = require('./ecmascript/atomics');
 const collections = require('./ecmascript/collections');
-const _astUtils = require('./ecmascript/ast-utils');
-function walk(node, visit) { return _astUtils.walk(node, visit); }
-function flattenNodeText(node, maxLen) { return _astUtils.flattenNodeText(node, maxLen); }
-function getTreeNavigationIndex(root) { return _astUtils.getTreeNavigationIndex(root); }
-function findFirstIdentifierValue(node) { return _astUtils.findFirstIdentifierValue(node); }
-function findNodePath(root, target) { return _astUtils.findNodePath(root, target); }
-function nodeContainsTarget(root, target) { return _astUtils.nodeContainsTarget(root, target); }
-function findFirstTerminalByToken(node, tokenName) { return _astUtils.findFirstTerminalByToken(node, tokenName); }
-function hasNonterminal(node, nonterminalName) { return _astUtils.hasNonterminal(node, nonterminalName); }
-function findFirstNonterminal(node, nonterminalName) { return _astUtils.findFirstNonterminal(node, nonterminalName); }
+const ast_utils = require('./ecmascript/ast-utils');
+function walk(node, visit) { return ast_utils.walk(node, visit); }
+function flattenNodeText(node, maxLen) { return ast_utils.flattenNodeText(node, maxLen); }
+function getTreeNavigationIndex(root) { return ast_utils.getTreeNavigationIndex(root); }
+function findFirstIdentifierValue(node) { return ast_utils.findFirstIdentifierValue(node); }
+function findNodePath(root, target) { return ast_utils.findNodePath(root, target); }
+function nodeContainsTarget(root, target) { return ast_utils.nodeContainsTarget(root, target); }
+function findFirstTerminalByToken(node, tokenName) { return ast_utils.findFirstTerminalByToken(node, tokenName); }
+function hasNonterminal(node, nonterminalName) { return ast_utils.hasNonterminal(node, nonterminalName); }
+function findFirstNonterminal(node, nonterminalName) { return ast_utils.findFirstNonterminal(node, nonterminalName); }
 
 function usage() {
   console.log(`Usage: ecmascript-compiler.js --file <input.js> [options]
@@ -262,8 +262,8 @@ function extractPathFromMemberExpression(memberExpressionNode, compileContext = 
   return pathSegments;
 }
 
-const _createAstCollectorsMod = require('./ecmascript/ast-collectors');
-function createAstCollectors(deps) { return _createAstCollectorsMod.createAstCollectors(deps); }
+const ast_collectors = require('./ecmascript/ast-collectors');
+function createAstCollectors(deps) { return ast_collectors.createAstCollectors(deps); }
 let _astCollectors = null;
 function getAstCollectors() {
   if (!_astCollectors) {
@@ -887,8 +887,8 @@ function lowerComputedMemberAccessValue(computedInfo, compileContext) {
   return `__maia_runtime_value_get_index((void*)(${normalizedBase}), (int)(${loweredProperty}))`;
 }
 
-const _createStaticModelMod = require('./ecmascript/static-model');
-function createStaticModel(deps) { return _createStaticModelMod.createStaticModel(deps); }
+const static_model = require('./ecmascript/static-model');
+function createStaticModel(deps) { return static_model.createStaticModel(deps); }
 let _staticModel = null;
 function getStaticModel() {
   if (!_staticModel) {
@@ -2328,8 +2328,8 @@ function lowerIdentifierValue(identifierValue, compileContext = null) {
   return sanitizeCppIdentifier(identifierValue);
 }
 
-const _createTypeInferenceMod = require('./ecmascript/type-inference');
-function createTypeInference(deps) { return _createTypeInferenceMod.createTypeInference(deps); }
+const type_inference = require('./ecmascript/type-inference');
+function createTypeInference(deps) { return type_inference.createTypeInference(deps); }
 let _typeInference = null;
 function getTypeInference() {
   if (!_typeInference) {
@@ -2741,8 +2741,8 @@ function collectAdditiveStringPieces(node, out) {
   }
 }
 
-const _createLiteralLambdaLoweringMod = require('./ecmascript/literal-lambda-lowering');
-function createLiteralLambdaLowering(deps) { return _createLiteralLambdaLoweringMod.createLiteralLambdaLowering(deps); }
+const literal_lambda_lowering = require('./ecmascript/literal-lambda-lowering');
+function createLiteralLambdaLowering(deps) { return literal_lambda_lowering.createLiteralLambdaLowering(deps); }
 let _literalLambdaLowering = null;
 function getLiteralLambdaLowering() {
   if (!_literalLambdaLowering) {
@@ -2817,8 +2817,8 @@ function getLambdaRuntimeFunctionId(a0, a1, a2) { return getLiteralLambdaLowerin
 function lowerArrowFunctionValue(a0, a1, a2) { return getLiteralLambdaLowering().lowerArrowFunctionValue(a0, a1, a2); }
 function normalizeJsStringLiteralForCpp(a0) { return getLiteralLambdaLowering().normalizeJsStringLiteralForCpp(a0); }
 function lowerLiteralValue(a0, a1) { return getLiteralLambdaLowering().lowerLiteralValue(a0, a1); }
-const _createExpressionLoweringMod = require('./ecmascript/expression-lowering');
-function createExpressionLowering(deps) { return _createExpressionLoweringMod.createExpressionLowering(deps); }
+const expression_lowering = require('./ecmascript/expression-lowering');
+function createExpressionLowering(deps) { return expression_lowering.createExpressionLowering(deps); }
 let _expressionLowering = null;
 function getExpressionLowering() {
   if (!_expressionLowering) {
@@ -2897,8 +2897,8 @@ function tryLowerDynamicHandleMethodCall(a0, a1) { return getExpressionLowering(
 function lowerInfixExpressionValue(a0, a1) { return getExpressionLowering().lowerInfixExpressionValue(a0, a1); }
 function lowerExponentiationExpressionValue(a0, a1) { return getExpressionLowering().lowerExponentiationExpressionValue(a0, a1); }
 function lowerExpressionValue(a0, a1) { return getExpressionLowering().lowerExpressionValue(a0, a1); }
-const _createRuntimeEmittersMod = require('./ecmascript/runtime-emitters');
-function createRuntimeEmitters(deps) { return _createRuntimeEmittersMod.createRuntimeEmitters(deps); }
+const runtime_emitters = require('./ecmascript/runtime-emitters');
+function createRuntimeEmitters(deps) { return runtime_emitters.createRuntimeEmitters(deps); }
 let _runtimeEmitters = null;
 function getRuntimeEmitters() {
   if (!_runtimeEmitters) {
@@ -2930,8 +2930,8 @@ function collectLambdaSignatures(tree) { return getRuntimeEmitters().collectLamb
 function emitLambdaRuntimeDeclsCpp(tree) { return getRuntimeEmitters().emitLambdaRuntimeDeclsCpp(tree); }
 function emitLambdaRuntimeFallbackCpp(tree) { return getRuntimeEmitters().emitLambdaRuntimeFallbackCpp(tree); }
 
-const _createCallLoweringMod = require('./ecmascript/call-lowering');
-function createCallLowering(deps) { return _createCallLoweringMod.createCallLowering(deps); }
+const call_lowering = require('./ecmascript/call-lowering');
+function createCallLowering(deps) { return call_lowering.createCallLowering(deps); }
 let _callLowering = null;
 function getCallLowering() {
   if (!_callLowering) {
@@ -3156,8 +3156,8 @@ function collectHostConstructorSymbols(tree, compileContext) {
 }
 
 // Returns array of identifier name strings from arrayBindingPattern
-const _createStatementLoweringMod = require('./ecmascript/statement-lowering');
-function createStatementLowering(deps) { return _createStatementLoweringMod.createStatementLowering(deps); }
+const statement_lowering = require('./ecmascript/statement-lowering');
+function createStatementLowering(deps) { return statement_lowering.createStatementLowering(deps); }
 let _statementLowering = null;
 function getStatementLowering() {
   if (!_statementLowering) {
@@ -3278,8 +3278,8 @@ function setupFunctionBoxedScope(fnNode, compileContext, bodyLines) {
   };
 }
 
-const _createCppEmittersMod = require('./ecmascript/cpp-emitters');
-function createCppEmitters(deps) { return _createCppEmittersMod.createCppEmitters(deps); }
+const cpp_emitters = require('./ecmascript/cpp-emitters');
+function createCppEmitters(deps) { return cpp_emitters.createCppEmitters(deps); }
 let _cppEmitters = null;
 function getCppEmitters() {
   if (!_cppEmitters) {
@@ -3345,8 +3345,8 @@ function findStatementWrapping(a0, a1) { return getCppEmitters().findStatementWr
 function emitGeneratorFunctionsCpp(a0, a1) { return getCppEmitters().emitGeneratorFunctionsCpp(a0, a1); }
 function emitPromiseAsyncFunctionsCpp(a0, a1) { return getCppEmitters().emitPromiseAsyncFunctionsCpp(a0, a1); }
 
-const _createCppCodegenMod = require('./ecmascript/cpp-codegen');
-function createCppCodegen(deps) { return _createCppCodegenMod.createCppCodegen(deps); }
+const cpp_codegen = require('./ecmascript/cpp-codegen');
+function createCppCodegen(deps) { return cpp_codegen.createCppCodegen(deps); }
 let _cppCodegen = null;
 function getCppCodegen() {
   if (!_cppCodegen) {
@@ -3402,7 +3402,7 @@ function getCppCodegen() {
   return _cppCodegen;
 }
 function generateCpp(a0, a1, a2, a3) { return getCppCodegen().generateCpp(a0, a1, a2, a3); }
-function main() {
+function compileCliMain() {
   const options = parseArgs(process.argv.slice(2));
   const inputPath = path.resolve(options.file);
 
@@ -3490,4 +3490,4 @@ function main() {
   printLoweringWarnings(compileContext);
 }
 
-main();
+compileCliMain();
