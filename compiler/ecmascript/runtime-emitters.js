@@ -214,10 +214,49 @@ function emitSharedRuntimeFallbackHelpersCpp(tree, compileContext = null) {
     '  if (index >= v->a) { v->a = index + 1; }',
     '  return 0;',
     '}',
+    'static int __maia_array_push(void* arr_ptr, long value) {',
+    '  __maia_runtime_value* b = (__maia_runtime_value*)arr_ptr;',
+    '  if (!b || (b->tag != 2 && b->tag != 4)) { return 0; }',
+    '  __maia_runtime_value_set_index(arr_ptr, b->a, value);',
+    '  return b->a;',
+    '}',
+    'static int __maia_array_isArray(const void* v) {',
+    '  if (!v || ((unsigned long)v) < 1024) { return 0; }',
+    '  int tag = *((const int*)v);',
+    '  return (tag == 2 || tag == 4) ? 1 : 0;',
+    '}',
+    'static const char* __maia_typeof(const void* v) {',
+    '  if (!v) { return "undefined"; }',
+    '  if (((unsigned long)v) < 1024) { return "number"; }',
+    '  int tag = *((const int*)v);',
+    '  if (tag == 5) { return "function"; }',
+    '  if ((tag >= 1 && tag <= 16) || tag == 0x01000001 || tag == 0x01000002) { return "object"; }',
+    '  return "string";',
+    '}',
     'static void* __maia_runtime_arguments_slice(int argc, int start) {',
     '  int length = argc - start;',
     '  if (length < 0) { length = 0; }',
     '  return __maia_runtime_alloc_value(2, length, 0, 0);',
+    '}',
+    'static void __maia_obj_set_overflow(__maia_runtime_value* v, const char* key, long property_value) {',
+    '  int i = 0;',
+    '  for (i = 0; i < v->b; i++) {',
+    '    const char* ek = (const char*)v->items[i * 2];',
+    '    if (ek && strcmp(ek, key) == 0) { v->items[i * 2 + 1] = property_value; return; }',
+    '  }',
+    '  int needed = (v->b + 1) * 2;',
+    '  if (needed > v->capacity) {',
+    '    int next_cap = v->capacity > 0 ? v->capacity * 2 : 16;',
+    '    while (next_cap < needed) { next_cap *= 2; }',
+    '    long* next_items = (long*)__malloc((unsigned long)(sizeof(long) * next_cap));',
+    '    for (i = 0; i < v->b * 2; i++) { next_items[i] = v->items[i]; }',
+    '    v->items = next_items;',
+    '    v->capacity = next_cap;',
+    '  }',
+    '  v->items[v->b * 2] = (long)key;',
+    '  v->items[v->b * 2 + 1] = property_value;',
+    '  v->b += 1;',
+    '  v->a += 1;',
     '}',
     'static long __maia_runtime_value_get_property(void* value, void* key) {',
     '  __maia_runtime_value* v = (__maia_runtime_value*)value;',
@@ -235,6 +274,7 @@ function emitSharedRuntimeFallbackHelpersCpp(tree, compileContext = null) {
     '  if (v->k6 && strcmp(v->k6, property_key) == 0) { return v->v6; }',
     '  if (v->k7 && strcmp(v->k7, property_key) == 0) { return v->v7; }',
     '  if (v->k8 && strcmp(v->k8, property_key) == 0) { return v->v8; }',
+    '  for (int i = 0; i < v->b; i++) { const char* ek = (const char*)v->items[i * 2]; if (ek && strcmp(ek, property_key) == 0) { return v->items[i * 2 + 1]; } }',
     '  return 0;',
     '}',
     "static int __maia_runtime_value_has_property(void* value, void* key) {",
@@ -249,6 +289,7 @@ function emitSharedRuntimeFallbackHelpersCpp(tree, compileContext = null) {
     "  if (v->k6 && strcmp(v->k6, property_key) == 0) { return 1; }",
     "  if (v->k7 && strcmp(v->k7, property_key) == 0) { return 1; }",
     "  if (v->k8 && strcmp(v->k8, property_key) == 0) { return 1; }",
+    "  for (int i = 0; i < v->b; i++) { const char* ek = (const char*)v->items[i * 2]; if (ek && strcmp(ek, property_key) == 0) { return 1; } }",
     "  return 0;",
     "}",
     'static int __maia_runtime_value_set_property(void* value, const char* key, long property_value) {',
@@ -270,6 +311,7 @@ function emitSharedRuntimeFallbackHelpersCpp(tree, compileContext = null) {
     '  if (!v->k6) { v->k6 = (char*)key; v->v6 = property_value; v->a += 1; return 0; }',
     '  if (!v->k7) { v->k7 = (char*)key; v->v7 = property_value; v->a += 1; return 0; }',
     '  if (!v->k8) { v->k8 = (char*)key; v->v8 = property_value; v->a += 1; return 0; }',
+    '  __maia_obj_set_overflow(v, key, property_value);',
     '  return 0;',
     '}',
     'static int __Reflect(void* target, const char* key, long value) {',
@@ -544,15 +586,19 @@ function emitObjectLiteralRuntimeFallbackCpp(tree, compileContext = null) {
     lines.push('  if (b->k6 && strcmp(b->k6, key) == 0) { b->v6 = value; return builder; }');
     lines.push('  if (b->k7 && strcmp(b->k7, key) == 0) { b->v7 = value; return builder; }');
     lines.push('  if (b->k8 && strcmp(b->k8, key) == 0) { b->v8 = value; return builder; }');
-    lines.push('  b->a += 1;');
-    lines.push('  if (b->a == 1) { b->k1 = key; b->v1 = value; }');
-    lines.push('  else if (b->a == 2) { b->k2 = key; b->v2 = value; }');
-    lines.push('  else if (b->a == 3) { b->k3 = key; b->v3 = value; }');
-    lines.push('  else if (b->a == 4) { b->k4 = key; b->v4 = value; }');
-    lines.push('  else if (b->a == 5) { b->k5 = key; b->v5 = value; }');
-    lines.push('  else if (b->a == 6) { b->k6 = key; b->v6 = value; }');
-    lines.push('  else if (b->a == 7) { b->k7 = key; b->v7 = value; }');
-    lines.push('  else if (b->a == 8) { b->k8 = key; b->v8 = value; }');
+    lines.push('  if (b->a < 8) {');
+    lines.push('    b->a += 1;');
+    lines.push('    if (b->a == 1) { b->k1 = key; b->v1 = value; }');
+    lines.push('    else if (b->a == 2) { b->k2 = key; b->v2 = value; }');
+    lines.push('    else if (b->a == 3) { b->k3 = key; b->v3 = value; }');
+    lines.push('    else if (b->a == 4) { b->k4 = key; b->v4 = value; }');
+    lines.push('    else if (b->a == 5) { b->k5 = key; b->v5 = value; }');
+    lines.push('    else if (b->a == 6) { b->k6 = key; b->v6 = value; }');
+    lines.push('    else if (b->a == 7) { b->k7 = key; b->v7 = value; }');
+    lines.push('    else if (b->a == 8) { b->k8 = key; b->v8 = value; }');
+    lines.push('  } else {');
+    lines.push('    __maia_obj_set_overflow(b, key, value);');
+    lines.push('  }');
     lines.push('  return builder;');
     lines.push('}');
     lines.push('void* __maia_obj_builder_spread(void* builder, void* source) {');
@@ -566,6 +612,7 @@ function emitObjectLiteralRuntimeFallbackCpp(tree, compileContext = null) {
     lines.push('  if (value->k6) { __maia_obj_builder_set_key(builder, value->k6, value->v6); }');
     lines.push('  if (value->k7) { __maia_obj_builder_set_key(builder, value->k7, value->v7); }');
     lines.push('  if (value->k8) { __maia_obj_builder_set_key(builder, value->k8, value->v8); }');
+    lines.push('  for (int i = 0; i < value->b; i++) { __maia_obj_builder_set_key(builder, (char*)value->items[i * 2], value->items[i * 2 + 1]); }');
     lines.push('  return builder;');
     lines.push('}');
     lines.push('void* __maia_obj_builder_end(void* builder) {');
@@ -588,6 +635,10 @@ function emitObjectLiteralRuntimeFallbackCpp(tree, compileContext = null) {
     lines.push('  obj->v6 = b->v6;');
     lines.push('  obj->v7 = b->v7;');
     lines.push('  obj->v8 = b->v8;');
+    lines.push('  obj->b = b->b;');
+    lines.push('  obj->items = b->items;');
+    lines.push('  obj->capacity = b->capacity;');
+    lines.push('  b->items = 0;');
     lines.push('  delete b;');
     lines.push('  return (void*)obj;');
     lines.push('}');

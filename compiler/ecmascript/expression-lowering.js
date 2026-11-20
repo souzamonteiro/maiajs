@@ -504,14 +504,25 @@ function lowerUnaryExpressionValue(node, compileContext) {
   }
 
   const children = node.children || [];
-  if (compileContext && compileContext.atomicsPlan && compileContext.atomicsPlan.enabled
-    && children[0] && children[0].kind === 'terminal' && children[0].value === 'typeof') {
+  if (children[0] && children[0].kind === 'terminal' && children[0].value === 'typeof') {
     const id = children[1] ? _el().findFirstIdentifierValue(children[1]) : null;
-    if (id === 'SharedArrayBuffer' || (id && Object.prototype.hasOwnProperty.call(_el().atomics.TYPED_ARRAY_SPECS, id))) {
-      return '"function"';
+    if (compileContext && compileContext.atomicsPlan && compileContext.atomicsPlan.enabled) {
+      if (id === 'SharedArrayBuffer' || (id && Object.prototype.hasOwnProperty.call(_el().atomics.TYPED_ARRAY_SPECS, id))) {
+        return '"function"';
+      }
+      if (id === 'Atomics') {
+        return '"object"';
+      }
     }
-    if (id === 'Atomics') {
-      return '"object"';
+    const operandExpr = children[1] ? lowerExpressionValue(children[1], compileContext) : null;
+    if (operandExpr !== null) {
+      const opType = _el().inferExprType(children[1], compileContext);
+      if (opType === 'string') return '"string"';
+      if (opType === 'number') return '"number"';
+      if (opType === 'bool') return '"boolean"';
+      if (opType === 'object' || opType === 'array') return '"object"';
+      if (compileContext) compileContext.runtimeFallbackHelpersUsed = true;
+      return `__maia_typeof((void*)(${operandExpr}))`;
     }
   }
   
@@ -1832,10 +1843,11 @@ function lowerExpressionValue(node, compileContext) {
             ? compileContext.localVariables.get(trimmedLowered)
             : null;
           const exprType = _el().inferExprType(n, compileContext);
-          const isStr = localType === 'const char*' || new RegExp("^\"(?:[^\"\\\\]|\\\\.)*\"$").test(trimmedLowered) || exprType === 'string' || /^__(?:maia_console_concat|maia_str_chain_|maiaregex__replace|maia_array_join|maia_str_slice|JSON__stringify|String)/.test(trimmedLowered);
+          const isTernaryStr = /\?\s*\(\s*"(?:[^"\\]|\\.)*"\s*\)\s*:\s*\(\s*"(?:[^"\\]|\\.)*"\s*\)\s*\)$/.test(trimmedLowered);
+          const isStr = localType === 'const char*' || isTernaryStr || new RegExp("^\"(?:[^\"\\\\]|\\\\.)*\"$").test(trimmedLowered) || exprType === 'string' || /^__(?:maia_console_concat|maia_str_chain_|maiaregex__replace|maia_array_join|maia_str_slice|JSON__stringify|String)/.test(trimmedLowered);
           if (isStr) {
             parts.push(lowered);
-          } else if (localType === 'void*' || localType === 'const void*' || exprType === 'object' || exprType === 'array') {
+          } else if (localType === 'void*' || localType === 'const void*' || exprType === 'object' || exprType === 'array' || /^__(?:maia_closure_call_|maia_runtime_value_get_)/.test(trimmedLowered)) {
             if (compileContext) compileContext.consoleConcatHelperUsed = true;
             parts.push(`__maia_console_to_cstr_ptr((void*)(${lowered}))`);
           } else {

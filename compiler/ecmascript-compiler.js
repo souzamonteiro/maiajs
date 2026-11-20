@@ -624,6 +624,12 @@ function collectVisibleVariableBindingsAtNode(targetNode, compileContext) {
           mutatedNames.add(targetName);
         }
       }
+      const lastSeg = Array.isArray(pathSegments) && pathSegments.length >= 2 ? pathSegments[pathSegments.length - 1] : null;
+      if (lastSeg && (lastSeg === 'push' || lastSeg === 'pop' || lastSeg === 'shift' || lastSeg === 'unshift'
+        || lastSeg === 'splice' || lastSeg === 'reverse' || lastSeg === 'sort' || lastSeg === 'fill'
+        || lastSeg === 'copyWithin' || lastSeg === 'set' || lastSeg === 'add' || lastSeg === 'delete' || lastSeg === 'clear')) {
+        mutatedNames.add(pathSegments[0]);
+      }
     }
 
     return mutatedNames;
@@ -702,6 +708,23 @@ function collectVisibleVariableBindingsAtNode(targetNode, compileContext) {
       (child) => child && child.kind === 'nonterminal' && child.name === 'expressionStatement'
     );
     if (!expressionStatementNode) {
+      walk(statementNode, (n) => {
+        if (!n || n.kind !== 'nonterminal') return;
+        if (n.name === 'callExpression') {
+          const { memberExprNode } = extractCallExpressionMemberAndArgs(n);
+          const pathSegments = memberExprNode ? extractPathFromMemberExpression(memberExprNode, null) : null;
+          const lastSeg = Array.isArray(pathSegments) && pathSegments.length >= 2 ? pathSegments[pathSegments.length - 1] : null;
+          if (lastSeg && (lastSeg === 'push' || lastSeg === 'pop' || lastSeg === 'shift' || lastSeg === 'unshift'
+            || lastSeg === 'splice' || lastSeg === 'reverse' || lastSeg === 'sort' || lastSeg === 'fill'
+            || lastSeg === 'copyWithin' || lastSeg === 'set' || lastSeg === 'add' || lastSeg === 'delete' || lastSeg === 'clear')) {
+            bindings.set(pathSegments[0], { kind: 'mutated' });
+          }
+        } else if (n.name === 'assignmentExpression') {
+          for (const mName of collectMutatedBindingNamesFromExpression(n)) {
+            bindings.set(mName, { kind: 'mutated' });
+          }
+        }
+      });
       return;
     }
 

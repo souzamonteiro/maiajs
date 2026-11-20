@@ -171,6 +171,8 @@ function lowerConsoleConcatPieceAsCString(pieceNode, compileContext) {
   }
   if (pieceType === 'any' && new RegExp("^\"(?:[^\"\\\\]|\\\\.)*\"$").test(unwrappedLowered)) {
     pieceType = 'string';
+  } else if (/\?\s*\(\s*"(?:[^"\\]|\\.)*"\s*\)\s*:\s*\(\s*"(?:[^"\\]|\\.)*"\s*\)\s*\)$/.test(unwrappedLowered)) {
+    pieceType = 'string';
   } else if ((pieceType === 'any' || pieceType === 'object') && /^-?\d+(?:\.\d+)?$/.test(unwrappedLowered)) {
     pieceType = 'number';
   } else if ((pieceType === 'any' || pieceType === 'object') && /^(?:true|false)$/.test(unwrappedLowered)) {
