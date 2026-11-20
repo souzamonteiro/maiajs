@@ -1043,7 +1043,17 @@ function lowerCallExpressionValue(node, compileContext) {
     if (!_cl().JS_RUNTIME_METHODS.has(directPropertyName)) {
       const loweredBase = _cl().lowerExpressionValue(baseExpressionNode, compileContext);
       if (loweredBase !== null) {
-        loweredCall = `${loweredBase}.${directPropertyName}(${args})`;
+        if (/^__maia_closure_call_|^__maia_runtime_value_get_/.test(loweredBase.trim())) {
+          if (compileContext) compileContext.runtimeFallbackHelpersUsed = true;
+          const propExpr = `__maia_runtime_value_get_property((void*)(${loweredBase}), (void*)${JSON.stringify(directPropertyName)})`;
+          const castArgs = argExprs.map((argExpr) => {
+            const loweredArg = _cl().lowerExpressionValue(argExpr, compileContext);
+            return `(int)(${loweredArg !== null ? loweredArg : '0'})`;
+          });
+          loweredCall = `__maia_closure_call_i32_${argExprs.length}(${[`(void*)(${propExpr})`, ...castArgs].join(', ')})`;
+        } else {
+          loweredCall = `${loweredBase}.${directPropertyName}(${args})`;
+        }
       } else {
         _cl().reportUnsupportedLowering(
           compileContext,
@@ -1447,6 +1457,9 @@ function lowerCallExpressionValue(node, compileContext) {
           `truncating call chain at unsupported JS runtime method '${propertyName}'`
         );
         chainTruncated = true;
+      } else if (loweredCall.trim().endsWith(')')) {
+        if (compileContext) compileContext.runtimeFallbackHelpersUsed = true;
+        loweredCall = `__maia_runtime_value_get_property((void*)(${loweredCall}), (void*)${JSON.stringify(propertyName)})`;
       } else {
         loweredCall = `${loweredCall}.${propertyName}`;
       }

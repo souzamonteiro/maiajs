@@ -9,6 +9,8 @@
  * Array higher-order callbacks without C++98 function-pointer cast limitations.
  */
 
+const ast_utils = require('./ast-utils');
+
 const BUILTIN_GLOBAL_IDENTIFIERS = new Set([
   'undefined', 'null', 'true', 'false', 'NaN', 'Infinity', 'arguments', 'this',
   'console', 'Math', 'Number', 'String', 'Boolean', 'Object', 'Array', 'JSON',
@@ -52,22 +54,81 @@ function isClosureCandidateNode(node, isTopLevel) {
   return false;
 }
 
+function extractFnDeclNameLocal(fnNode) {
+  if (!fnNode || fnNode.kind !== 'nonterminal') return null;
+  const bi = (fnNode.children || []).find((c) => c && c.kind === 'nonterminal' && (c.name === 'bindingIdentifier' || c.name === 'identifier'));
+  return bi ? ast_utils.findFirstIdentifierValue(bi) : null;
+}
+
 function collectParamNames(fnNode, helpers) {
   if (!fnNode || fnNode.kind !== 'nonterminal') {
     return [];
   }
-  if (fnNode.name === 'arrowFunction' || fnNode.name === 'asyncArrowFunction') {
-    return helpers.extractLambdaParameterNames(fnNode);
+  const names = [];
+  if (fnNode.name === 'arrowFunction') {
+    const arrowParams = (fnNode.children || []).find((c) => c && c.kind === 'nonterminal' && c.name === 'arrowFunctionParameters');
+    if (!arrowParams) return names;
+    const directId = (arrowParams.children || []).find((c) => c && c.kind === 'nonterminal' && (c.name === 'identifier' || c.name === 'identifierReference'));
+    if (directId) {
+      const id = ast_utils.findFirstIdentifierValue(directId);
+      if (id) names.push(id);
+      return names;
+    }
+    const formalList = (arrowParams.children || []).find((c) => c && c.kind === 'nonterminal' && c.name === 'formalParameterList');
+    if (!formalList) return names;
+    walkAst(formalList, (cand) => {
+      if (!cand || cand.kind !== 'nonterminal' || cand.name !== 'formalParameter') return true;
+      if (ast_utils.findFirstNonterminal(cand, 'arrayBindingPattern') || ast_utils.findFirstNonterminal(cand, 'objectBindingPattern')) {
+        names.push(`__maia_param_${names.length}`);
+        return false;
+      }
+      const id = ast_utils.findFirstIdentifierValue(cand);
+      if (id) names.push(id);
+      return false;
+    });
+    return names;
   }
-  return helpers.extractFunctionParameterNames(fnNode);
+  if (fnNode.name === 'asyncArrowFunction') {
+    const bi = (fnNode.children || []).find((c) => c && c.kind === 'nonterminal' && c.name === 'asyncArrowBindingIdentifier');
+    if (bi) {
+      const id = ast_utils.findFirstIdentifierValue(bi);
+      if (id) names.push(id);
+      return names;
+    }
+    const formalList = (fnNode.children || []).find((c) => c && c.kind === 'nonterminal' && c.name === 'formalParameterList');
+    if (!formalList) return names;
+    walkAst(formalList, (cand) => {
+      if (!cand || cand.kind !== 'nonterminal' || cand.name !== 'formalParameter') return true;
+      if (ast_utils.findFirstNonterminal(cand, 'arrayBindingPattern') || ast_utils.findFirstNonterminal(cand, 'objectBindingPattern')) {
+        names.push(`__maia_param_${names.length}`);
+        return false;
+      }
+      const id = ast_utils.findFirstIdentifierValue(cand);
+      if (id) names.push(id);
+      return false;
+    });
+    return names;
+  }
+  const formalList = ast_utils.findFirstNonterminal(fnNode, 'formalParameterList');
+  if (!formalList) return names;
+  walkAst(formalList, (cand) => {
+    if (!cand || cand.kind !== 'nonterminal' || cand.name !== 'formalParameter') return true;
+    const id = ast_utils.findFirstIdentifierValue(cand);
+    if (id) names.push(id);
+    return false;
+  });
+  return names;
 }
 
 function collectBodyNode(fnNode, helpers) {
   if (!fnNode || fnNode.kind !== 'nonterminal') {
     return null;
   }
-  if (fnNode.name === 'arrowFunction' || fnNode.name === 'asyncArrowFunction') {
-    return helpers.extractLambdaBodyNode(fnNode);
+  if (fnNode.name === 'arrowFunction') {
+    return (fnNode.children || []).find((c) => c && c.kind === 'nonterminal' && c.name === 'arrowFunctionBody') || null;
+  }
+  if (fnNode.name === 'asyncArrowFunction') {
+    return (fnNode.children || []).find((c) => c && c.kind === 'nonterminal' && c.name === 'asyncConciseBody') || null;
   }
   return (fnNode.children || []).find(
     (c) => c && c.kind === 'nonterminal' && c.name === 'functionBody'
@@ -82,7 +143,7 @@ function collectDestructuredParamNames(fnNode, helpers) {
   const container = fnNode.name === 'arrowFunction'
     ? (fnNode.children || []).find((c) => c && c.kind === 'nonterminal' && c.name === 'arrowFunctionParameters')
     : fnNode;
-  const formalList = container ? helpers.findFirstNonterminal(container, 'formalParameterList') : null;
+  const formalList = container ? ast_utils.findFirstNonterminal(container, 'formalParameterList') : null;
   if (!formalList) {
     return names;
   }
@@ -90,7 +151,7 @@ function collectDestructuredParamNames(fnNode, helpers) {
     if (!sub || typeof sub !== 'object') return;
     if (sub.kind === 'nonterminal' && sub.name === 'propertyName') return;
     if (sub.kind === 'nonterminal' && (sub.name === 'bindingIdentifier' || sub.name === 'identifierReference' || sub.name === 'identifier')) {
-      const bName = helpers.findFirstIdentifierValue(sub);
+      const bName = ast_utils.findFirstIdentifierValue(sub);
       if (bName) names.add(bName);
       return;
     }
@@ -101,7 +162,7 @@ function collectDestructuredParamNames(fnNode, helpers) {
   const visitFormalList = (candidate) => {
     if (!candidate || typeof candidate !== 'object') return;
     if (candidate.kind === 'nonterminal' && candidate.name === 'formalParameter') {
-      if (helpers.findFirstNonterminal(candidate, 'arrayBindingPattern') || helpers.findFirstNonterminal(candidate, 'objectBindingPattern')) {
+      if (ast_utils.findFirstNonterminal(candidate, 'arrayBindingPattern') || ast_utils.findFirstNonterminal(candidate, 'objectBindingPattern')) {
         for (const child of (candidate.children || [])) {
           if (!child || child.kind !== 'nonterminal' || child.name === 'initializer') continue;
           collectBindingIds(child);
@@ -130,7 +191,7 @@ function collectOwnDeclaredLocals(scopeRootNode, isProgramRoot, helpers) {
       || node.name === 'asyncArrowFunction'
       || node.name === 'methodDefinition')) {
       if (node.name === 'functionDeclaration') {
-        const fnName = helpers.extractFunctionDeclarationName(node);
+        const fnName = extractFnDeclNameLocal(node);
         if (fnName) {
           locals.add(fnName);
         }
@@ -145,7 +206,7 @@ function collectOwnDeclaredLocals(scopeRootNode, isProgramRoot, helpers) {
         if (sub.kind === 'nonterminal' && sub.name === 'propertyName') return;
         if (sub.kind === 'nonterminal' && (sub.name === 'bindingIdentifier' || sub.name === 'identifierReference' || sub.name === 'identifier')) {
           foundAnyBindingId = true;
-          const bName = helpers.findFirstIdentifierValue(sub);
+          const bName = ast_utils.findFirstIdentifierValue(sub);
           if (bName) locals.add(bName);
           return;
         }
@@ -158,8 +219,8 @@ function collectOwnDeclaredLocals(scopeRootNode, isProgramRoot, helpers) {
         collectBindingIds(child);
       }
       if (!foundAnyBindingId) {
-        const bindingId = helpers.findFirstNonterminal(node, 'identifier');
-        const name = bindingId ? helpers.findFirstIdentifierValue(bindingId) : null;
+        const bindingId = ast_utils.findFirstNonterminal(node, 'identifier');
+        const name = bindingId ? ast_utils.findFirstIdentifierValue(bindingId) : null;
         if (name) {
           locals.add(name);
         }
@@ -167,7 +228,7 @@ function collectOwnDeclaredLocals(scopeRootNode, isProgramRoot, helpers) {
     }
 
     if (node.name === 'catchClause' || node.name === 'catch') {
-      const id = helpers.findFirstIdentifierValue(node);
+      const id = ast_utils.findFirstIdentifierValue(node);
       if (id) {
         locals.add(id);
       }
@@ -211,13 +272,13 @@ function collectMutatedIdentifiersInSubtree(rootNode, helpers) {
             // Direct identifier LHS (not member expression like obj.x = 1)
             const hasDotOrBracket = (lhs.children || []).some(
               (c) => c && c.kind === 'terminal' && (c.value === '.' || c.value === '[')
-            ) || Boolean(helpers.findFirstNonterminal(lhs, 'arguments'));
-            const memberNode = helpers.findFirstNonterminal(lhs, 'memberExpression');
+            ) || Boolean(ast_utils.findFirstNonterminal(lhs, 'arguments'));
+            const memberNode = ast_utils.findFirstNonterminal(lhs, 'memberExpression');
             const memberHasDot = memberNode && (memberNode.children || []).some(
               (c) => c && c.kind === 'terminal' && (c.value === '.' || c.value === '[')
             );
             if (!hasDotOrBracket && !memberHasDot) {
-              const id = helpers.findFirstIdentifierValue(lhs);
+              const id = ast_utils.findFirstIdentifierValue(lhs);
               if (id) {
                 mutated.add(id);
               }
@@ -233,15 +294,15 @@ function collectMutatedIdentifiersInSubtree(rootNode, helpers) {
         (c) => c && c.kind === 'terminal' && (c.value === '++' || c.value === '--')
       );
       if (hasIncDec) {
-        const lhs = helpers.findFirstNonterminal(node, 'leftHandSideExpression')
-          || helpers.findFirstNonterminal(node, 'unaryExpression');
+        const lhs = ast_utils.findFirstNonterminal(node, 'leftHandSideExpression')
+          || ast_utils.findFirstNonterminal(node, 'unaryExpression');
         if (lhs) {
-          const memberNode = helpers.findFirstNonterminal(lhs, 'memberExpression');
+          const memberNode = ast_utils.findFirstNonterminal(lhs, 'memberExpression');
           const memberHasDot = memberNode && (memberNode.children || []).some(
             (c) => c && c.kind === 'terminal' && (c.value === '.' || c.value === '[')
           );
           if (!memberHasDot) {
-            const id = helpers.findFirstIdentifierValue(lhs);
+            const id = ast_utils.findFirstIdentifierValue(lhs);
             if (id) {
               mutated.add(id);
             }
@@ -277,7 +338,7 @@ function collectReferencedIdentifiersDirect(bodyNode, helpers) {
       return;
     }
     if (node.name === 'identifier' || node.name === 'identifierReference') {
-      const id = helpers.findFirstIdentifierValue(node);
+      const id = ast_utils.findFirstIdentifierValue(node);
       if (id && !BUILTIN_GLOBAL_IDENTIFIERS.has(id)) {
         refs.add(id);
       }
@@ -299,16 +360,16 @@ function isStaticArrayForEachCall(callExprNode, helpers) {
   if (!callExprNode || callExprNode.kind !== 'nonterminal' || callExprNode.name !== 'callExpression') {
     return false;
   }
-  const memberExpr = helpers.findFirstNonterminal(callExprNode, 'memberExpression');
+  const memberExpr = ast_utils.findFirstNonterminal(callExprNode, 'memberExpression');
   if (!memberExpr) {
     return false;
   }
-  const hasArrayLiteral = Boolean(helpers.findFirstNonterminal(memberExpr, 'arrayLiteral'));
+  const hasArrayLiteral = Boolean(ast_utils.findFirstNonterminal(memberExpr, 'arrayLiteral'));
   if (!hasArrayLiteral) {
     return false;
   }
-  const propNode = helpers.findFirstNonterminal(memberExpr, 'propertyIdentifierName');
-  const propName = propNode ? helpers.findFirstIdentifierValue(propNode) : null;
+  const propNode = ast_utils.findFirstNonterminal(memberExpr, 'propertyIdentifierName');
+  const propName = propNode ? ast_utils.findFirstIdentifierValue(propNode) : null;
   return propName === 'forEach';
 }
 
@@ -321,7 +382,7 @@ function isNonEscapingArrowBinding(scopeBodyNode, varName, helpers) {
     if (n.name === 'returnStatement') {
       walkAst(n, (inner) => {
         if (inner && inner.kind === 'nonterminal' && inner.name === 'identifier') {
-          if (helpers.findFirstIdentifierValue(inner) === varName) {
+          if (ast_utils.findFirstIdentifierValue(inner) === varName) {
             escapes = true;
             return false;
           }
@@ -333,7 +394,7 @@ function isNonEscapingArrowBinding(scopeBodyNode, varName, helpers) {
     if (n.name === 'argumentList') {
       walkAst(n, (inner) => {
         if (inner && inner.kind === 'nonterminal' && inner.name === 'identifier') {
-          if (helpers.findFirstIdentifierValue(inner) === varName) {
+          if (ast_utils.findFirstIdentifierValue(inner) === varName) {
             escapes = true;
             return false;
           }
@@ -382,14 +443,12 @@ function analyzeClosures(tree, compileContext, helpers) {
 
     let selfName = null;
     if (!isProgram && (node.name === 'functionDeclaration' || node.name === 'functionExpression')) {
-      selfName = helpers.extractFunctionDeclarationName
-        ? helpers.extractFunctionDeclarationName(node)
-        : null;
-      if (!selfName && helpers.findFirstNonterminal) {
+      selfName = extractFnDeclNameLocal(node);
+      if (!selfName && ast_utils.findFirstNonterminal) {
         const bi = (node.children || []).find((c) => c && c.kind === 'nonterminal' && c.name === 'bindingIdentifier')
           || (node.children || []).find((c) => c && c.kind === 'nonterminal' && c.name === 'identifier');
         if (bi) {
-          selfName = helpers.findFirstIdentifierValue(bi);
+          selfName = ast_utils.findFirstIdentifierValue(bi);
         }
       }
     }
@@ -451,9 +510,9 @@ function analyzeClosures(tree, compileContext, helpers) {
       }
       let nextVarDeclName = null;
       if (curr.name === 'variableDeclaration' || curr.name === 'lexicalBinding') {
-        const bi = helpers.findFirstNonterminal(curr, 'bindingIdentifier')
-          || helpers.findFirstNonterminal(curr, 'identifier');
-        nextVarDeclName = bi ? helpers.findFirstIdentifierValue(bi) : null;
+        const bi = ast_utils.findFirstNonterminal(curr, 'bindingIdentifier')
+          || ast_utils.findFirstNonterminal(curr, 'identifier');
+        nextVarDeclName = bi ? ast_utils.findFirstIdentifierValue(bi) : null;
       } else if (parentVarDeclName && curr.name !== 'block' && curr.name !== 'statement') {
         nextVarDeclName = parentVarDeclName;
       }
@@ -553,7 +612,7 @@ function analyzeClosures(tree, compileContext, helpers) {
   const topLevelBindingNodes = new Map();
   for (const child of rootScope.children) {
     if (!child.isClosure && child.node.name === 'functionDeclaration') {
-      const fnName = helpers.extractFunctionDeclarationName(child.node);
+      const fnName = extractFnDeclNameLocal(child.node);
       if (fnName) {
         topLevelBindingNodes.set(fnName, child);
       }
@@ -563,12 +622,12 @@ function analyzeClosures(tree, compileContext, helpers) {
   walkAst(tree, (n) => {
     if (!n || n.kind !== 'nonterminal') return true;
     if (n.name === 'variableDeclaration' || n.name === 'lexicalBinding') {
-      const bi = helpers.findFirstNonterminal(n, 'bindingIdentifier') || helpers.findFirstNonterminal(n, 'identifier');
-      const vName = bi ? helpers.findFirstIdentifierValue(bi) : null;
+      const bi = ast_utils.findFirstNonterminal(n, 'bindingIdentifier') || ast_utils.findFirstNonterminal(n, 'identifier');
+      const vName = bi ? ast_utils.findFirstIdentifierValue(bi) : null;
       if (vName && (topLevelFnNames.has(vName) || topLevelVarNames.has(vName))) {
-        const fnExpr = helpers.findFirstNonterminal(n, 'functionExpression')
-          || helpers.findFirstNonterminal(n, 'arrowFunction')
-          || helpers.findFirstNonterminal(n, 'asyncArrowFunction');
+        const fnExpr = ast_utils.findFirstNonterminal(n, 'functionExpression')
+          || ast_utils.findFirstNonterminal(n, 'arrowFunction')
+          || ast_utils.findFirstNonterminal(n, 'asyncArrowFunction');
         if (fnExpr && scopesByNode.has(fnExpr)) {
           topLevelBindingNodes.set(vName, scopesByNode.get(fnExpr));
         }
@@ -589,7 +648,7 @@ function analyzeClosures(tree, compileContext, helpers) {
         if (!inner || inner.kind !== 'nonterminal') return true;
         if (inner.name === 'propertyName' || inner.name === 'propertyIdentifierName') return false;
         if (inner.name === 'identifier' || inner.name === 'identifierReference') {
-          const id = helpers.findFirstIdentifierValue(inner);
+          const id = ast_utils.findFirstIdentifierValue(inner);
           if (id && topLevelBindingNodes.has(id) && !topLevelClosureByName.has(id)) {
             const targetScope = topLevelBindingNodes.get(id);
             if (!targetScope.isClosure) {

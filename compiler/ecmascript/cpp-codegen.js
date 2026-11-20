@@ -298,6 +298,10 @@ function collectAsyncStateLocalFields(machine, compileContext) {
   return fields;
 }
 
+function awaitUsesDynamicRuntimeTransport(suspendPoint) {
+  return !extractAsyncPromiseResolveValueNode(suspendPoint);
+}
+
 function collectAsyncStateDynamicHandleFields(machine, localFields) {
   const dynamicFields = new Map(
     machine.body
@@ -378,10 +382,6 @@ function lowerAsyncAwaitResultAssignment(suspendPoint, compileContext) {
 
   const value = _cg().lowerExpressionValue(valueNode, compileContext);
   return value === null ? null : `      __sm->${fieldName} = ${value};`;
-}
-
-function awaitUsesDynamicRuntimeTransport(suspendPoint) {
-  return !extractAsyncPromiseResolveValueNode(suspendPoint);
 }
 
 function emitAsyncStateMachinesCpp(machines, bridgePlanByFunctionName = new Map(), compileContext = null) {

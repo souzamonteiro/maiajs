@@ -1219,20 +1219,27 @@ function buildCompileContext(tree, hostRegistry, optionsArg = {}) {
   const topLevelCallArgumentFunctionExpressionBindings = collectTopLevelCallArgumentFunctionExpressionBindings(tree);
   const topLevelForEachArrowFunctionBindings = collectTopLevelForEachArrowFunctionBindings(tree);
   const localFunctionArgumentsInfo = collectLocalFunctionArgumentsInfo(tree);
-  const hasLambdaCapturePayload = [
-    ...Array.from(lambdaStats.syncSignatures.values()),
-    ...Array.from(lambdaStats.asyncSignatures.values())
-  ].some((signature) => signature.captureCount > 0);
+  let hasLambdaCapturePayload = false;
+  if (lambdaStats) {
+    for (const sig of lambdaStats.syncSignatures.values()) {
+      if (sig && sig.captureCount > 0) { hasLambdaCapturePayload = true; break; }
+    }
+    if (!hasLambdaCapturePayload) {
+      for (const sig of lambdaStats.asyncSignatures.values()) {
+        if (sig && sig.captureCount > 0) { hasLambdaCapturePayload = true; break; }
+      }
+    }
+  }
 
   const options = optionsArg || {};
 
   const baseCompileContext = {
     tree,
-    _visibleVariableBindingsCache: new WeakMap(),
-    _staticModelCache: new WeakMap(),
+    _visibleVariableBindingsCache: new Map(),
+    _staticModelCache: new Map(),
     _staticModelNullSentinel: Symbol('static-model-null'),
-    _inferExprTypeCache: new WeakMap(),
-    _inferExprTypeActive: new WeakSet(),
+    _inferExprTypeCache: new Map(),
+    _inferExprTypeActive: new Set(),
     topLevelFunctionExpressionSymbols: new Map(
       collectTopLevelFunctionExpressionBindings(tree).map((binding) => [binding.functionExpressionNode, binding.bindingName])
     ),
