@@ -30,14 +30,16 @@ function analyzePromiseUsage(tree, helpers) {
         }
       } else if (node.name === 'callExpression') {
         const textIds = [];
-        (function collectIds(n) {
+        let collectIds = null;
+        collectIds = (n) => {
           if (!n || typeof n !== 'object') return;
           if (n.kind === 'nonterminal' && n.name === 'arguments') return;
           if (n.kind === 'terminal' && (n.token === 'TOKEN_identifier' || n.value === 'then' || n.value === 'catch' || n.value === 'finally')) {
             textIds.push(n.value);
           }
           for (const sc of n.children || []) collectIds(sc);
-        })(node);
+        };
+        collectIds(node);
         if (textIds[0] === 'Promise' && ['resolve', 'reject', 'all', 'race'].includes(textIds[1])) {
           usesPromiseStatic = true;
         }

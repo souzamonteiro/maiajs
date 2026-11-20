@@ -1,10 +1,11 @@
 'use strict';
 
 class HostRegistry {
-  constructor(options = {}) {
-    this.hostPrefix = options.hostPrefix || '__';
-    this.separator = options.separator || '__';
-    this.internalHostSymbols = new Set(options.internalHostSymbols || []);
+  constructor(options) {
+    const opts = options || {};
+    this.hostPrefix = opts.hostPrefix || '__';
+    this.separator = opts.separator || '__';
+    this.internalHostSymbols = new Set(opts.internalHostSymbols || []);
   }
 
   resolveMemberCall(objectName, methodName) {
@@ -20,9 +21,13 @@ class HostRegistry {
       return null;
     }
 
-    const normalized = pathSegments
-      .map((segment) => this.normalizeSegment(segment))
-      .filter(Boolean);
+    const normalized = [];
+    for (const segment of pathSegments) {
+      const n = this.normalizeSegment(segment);
+      if (n) {
+        normalized.push(n);
+      }
+    }
 
     if (normalized.length === 0) {
       return null;
@@ -46,7 +51,7 @@ class HostRegistry {
       return '';
     }
 
-    return raw.replace(/[^A-Za-z0-9_$]/g, '_');
+    return raw.replace(new RegExp("[^A-Za-z0-9_$]", "g"), '_');
   }
 
   listMappings() {

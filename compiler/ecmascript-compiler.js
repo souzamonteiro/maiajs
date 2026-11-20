@@ -7,23 +7,23 @@ const path = require('path');
 const Parser = require('./ecmascript-parser');
 const { ParseTreeCollector, printTree } = require('./parse-tree-collector');
 const { HostRegistry } = require('./ecmascript/host-registry');
-const { buildAsyncIR } = require('./ecmascript/async-ir');
+const _asyncIrMod = require('./ecmascript/async-ir');
+function buildAsyncIR(tree, opts) { return _asyncIrMod.buildAsyncIR(tree, opts); }
 const closures = require('./ecmascript/closures');
 const promises = require('./ecmascript/promises');
 const iterators = require('./ecmascript/iterators');
 const atomics = require('./ecmascript/atomics');
 const collections = require('./ecmascript/collections');
-const {
-  walk,
-  flattenNodeText,
-  getTreeNavigationIndex,
-  findFirstIdentifierValue,
-  findNodePath,
-  nodeContainsTarget,
-  findFirstTerminalByToken,
-  hasNonterminal,
-  findFirstNonterminal
-} = require('./ecmascript/ast-utils');
+const _astUtils = require('./ecmascript/ast-utils');
+function walk(node, visit) { return _astUtils.walk(node, visit); }
+function flattenNodeText(node, maxLen) { return _astUtils.flattenNodeText(node, maxLen); }
+function getTreeNavigationIndex(root) { return _astUtils.getTreeNavigationIndex(root); }
+function findFirstIdentifierValue(node) { return _astUtils.findFirstIdentifierValue(node); }
+function findNodePath(root, target) { return _astUtils.findNodePath(root, target); }
+function nodeContainsTarget(root, target) { return _astUtils.nodeContainsTarget(root, target); }
+function findFirstTerminalByToken(node, tokenName) { return _astUtils.findFirstTerminalByToken(node, tokenName); }
+function hasNonterminal(node, nonterminalName) { return _astUtils.hasNonterminal(node, nonterminalName); }
+function findFirstNonterminal(node, nonterminalName) { return _astUtils.findFirstNonterminal(node, nonterminalName); }
 
 function usage() {
   console.log(`Usage: ecmascript-compiler.js --file <input.js> [options]
@@ -96,43 +96,32 @@ function parseArgs(argv) {
 
   for (let i = 0; i < argv.length; i += 1) {
     const a = argv[i];
-    switch (a) {
-      case '--file':
-        if (i + 1 >= argv.length) err('missing value for --file');
-        options.file = argv[++i];
-        break;
-      case '--strict-lowering':
-        options.strictLowering = true;
-        break;
-      case '--library':
-        options.library = true;
-        break;
-      case '--ast-show':
-        options.astShow = true;
-        break;
-      case '--ast-xml-out':
-        if (i + 1 >= argv.length) err('missing value for --ast-xml-out');
-        options.astXmlOut = argv[++i];
-        break;
-      case '--ast-json-out':
-        if (i + 1 >= argv.length) err('missing value for --ast-json-out');
-        options.astJsonOut = argv[++i];
-        break;
-      case '--cpp-out':
-        if (i + 1 >= argv.length) err('missing value for --cpp-out');
-        options.cppOut = argv[++i];
-        break;
-      case '--ir-json-out':
-        if (i + 1 >= argv.length) err('missing value for --ir-json-out');
-        options.irJsonOut = argv[++i];
-        break;
-      case '-h':
-      case '--help':
-        usage();
-        process.exit(0);
-        break;
-      default:
-        err(`unknown option: ${a}`);
+    if (a === '--file') {
+      if (i + 1 >= argv.length) err('missing value for --file');
+      options.file = argv[++i];
+    } else if (a === '--strict-lowering') {
+      options.strictLowering = true;
+    } else if (a === '--library') {
+      options.library = true;
+    } else if (a === '--ast-show') {
+      options.astShow = true;
+    } else if (a === '--ast-xml-out') {
+      if (i + 1 >= argv.length) err('missing value for --ast-xml-out');
+      options.astXmlOut = argv[++i];
+    } else if (a === '--ast-json-out') {
+      if (i + 1 >= argv.length) err('missing value for --ast-json-out');
+      options.astJsonOut = argv[++i];
+    } else if (a === '--cpp-out') {
+      if (i + 1 >= argv.length) err('missing value for --cpp-out');
+      options.cppOut = argv[++i];
+    } else if (a === '--ir-json-out') {
+      if (i + 1 >= argv.length) err('missing value for --ir-json-out');
+      options.irJsonOut = argv[++i];
+    } else if (a === '-h' || a === '--help') {
+      usage();
+      process.exit(0);
+    } else {
+      err(`unknown option: ${a}`);
     }
   }
 
@@ -273,11 +262,15 @@ function extractPathFromMemberExpression(memberExpressionNode, compileContext = 
   return pathSegments;
 }
 
-const { createAstCollectors } = require('./ecmascript/ast-collectors');
+const _createAstCollectorsMod = require('./ecmascript/ast-collectors');
+function createAstCollectors(deps) { return _createAstCollectorsMod.createAstCollectors(deps); }
 let _astCollectors = null;
 function getAstCollectors() {
   if (!_astCollectors) {
     _astCollectors = createAstCollectors({
+      walk,
+      findFirstIdentifierValue,
+      findFirstNonterminal,
       extractPathFromMemberExpression,
       extractVariableDeclarations,
       extractVariableDeclarationName,
@@ -298,43 +291,43 @@ function getAstCollectors() {
   }
   return _astCollectors;
 }
-function extractTopLevelStatementNodes(...args) { return getAstCollectors().extractTopLevelStatementNodes(...args); }
-function extractFunctionDeclarationFromStatement(...args) { return getAstCollectors().extractFunctionDeclarationFromStatement(...args); }
-function extractAsyncFunctionDeclarationFromStatement(...args) { return getAstCollectors().extractAsyncFunctionDeclarationFromStatement(...args); }
-function collectTopLevelFunctionDeclarations(...args) { return getAstCollectors().collectTopLevelFunctionDeclarations(...args); }
-function extractDirectFunctionExpressionInitializer(...args) { return getAstCollectors().extractDirectFunctionExpressionInitializer(...args); }
-function extractDirectArrowFunctionInitializer(...args) { return getAstCollectors().extractDirectArrowFunctionInitializer(...args); }
-function extractDirectCallableInitializer(...args) { return getAstCollectors().extractDirectCallableInitializer(...args); }
-function collectTopLevelArrowFunctionBindings(...args) { return getAstCollectors().collectTopLevelArrowFunctionBindings(...args); }
-function collectTopLevelFunctionExpressionBindings(...args) { return getAstCollectors().collectTopLevelFunctionExpressionBindings(...args); }
-function sanitizeFunctionSymbolSuffix(...args) { return getAstCollectors().sanitizeFunctionSymbolSuffix(...args); }
-function collectTopLevelAssignedFunctionExpressionBindings(...args) { return getAstCollectors().collectTopLevelAssignedFunctionExpressionBindings(...args); }
-function collectTopLevelObjectLiteralFunctionExpressionBindings(...args) { return getAstCollectors().collectTopLevelObjectLiteralFunctionExpressionBindings(...args); }
-function collectTopLevelObjectLiteralPropertyTypeInfo(...args) { return getAstCollectors().collectTopLevelObjectLiteralPropertyTypeInfo(...args); }
-function collectTopLevelPrototypeHeritageMap(...args) { return getAstCollectors().collectTopLevelPrototypeHeritageMap(...args); }
-function collectTopLevelCallArgumentFunctionExpressionBindings(...args) { return getAstCollectors().collectTopLevelCallArgumentFunctionExpressionBindings(...args); }
-function collectTopLevelForEachArrowFunctionBindings(...args) { return getAstCollectors().collectTopLevelForEachArrowFunctionBindings(...args); }
-function nodeContainsThisReference(...args) { return getAstCollectors().nodeContainsThisReference(...args); }
-function collectNewExpressionTargetNames(...args) { return getAstCollectors().collectNewExpressionTargetNames(...args); }
-function collectTopLevelConstructorFunctionExpressionBindings(...args) { return getAstCollectors().collectTopLevelConstructorFunctionExpressionBindings(...args); }
-function rewriteConstructorThisReferences(...args) { return getAstCollectors().rewriteConstructorThisReferences(...args); }
-function rewriteObjectLiteralMethodThisReferences(...args) { return getAstCollectors().rewriteObjectLiteralMethodThisReferences(...args); }
-function extractClassDeclarationFromStatement(...args) { return getAstCollectors().extractClassDeclarationFromStatement(...args); }
-function collectTopLevelClassDeclarations(...args) { return getAstCollectors().collectTopLevelClassDeclarations(...args); }
-function extractClassDeclarationName(...args) { return getAstCollectors().extractClassDeclarationName(...args); }
-function extractClassHeritageName(...args) { return getAstCollectors().extractClassHeritageName(...args); }
-function extractClassMethodDefinitions(...args) { return getAstCollectors().extractClassMethodDefinitions(...args); }
-function extractClassMethodEntries(...args) { return getAstCollectors().extractClassMethodEntries(...args); }
-function extractMethodDefinitionName(...args) { return getAstCollectors().extractMethodDefinitionName(...args); }
-function extractMethodParameterNames(...args) { return getAstCollectors().extractMethodParameterNames(...args); }
-function extractFunctionDeclarationName(...args) { return getAstCollectors().extractFunctionDeclarationName(...args); }
-function collectTopLevelFunctionNames(...args) { return getAstCollectors().collectTopLevelFunctionNames(...args); }
-function functionBodyUsesArguments(...args) { return getAstCollectors().functionBodyUsesArguments(...args); }
-function collectLocalFunctionArgumentsInfo(...args) { return getAstCollectors().collectLocalFunctionArgumentsInfo(...args); }
-function collectTopLevelBindingNames(...args) { return getAstCollectors().collectTopLevelBindingNames(...args); }
-function collectTopLevelClassNames(...args) { return getAstCollectors().collectTopLevelClassNames(...args); }
-function collectTopLevelClassHeritageMap(...args) { return getAstCollectors().collectTopLevelClassHeritageMap(...args); }
-function collectTopLevelLambdaBindingInfo(...args) { return getAstCollectors().collectTopLevelLambdaBindingInfo(...args); }
+function extractTopLevelStatementNodes(a0) { return getAstCollectors().extractTopLevelStatementNodes(a0); }
+function extractFunctionDeclarationFromStatement(a0) { return getAstCollectors().extractFunctionDeclarationFromStatement(a0); }
+function extractAsyncFunctionDeclarationFromStatement(a0) { return getAstCollectors().extractAsyncFunctionDeclarationFromStatement(a0); }
+function collectTopLevelFunctionDeclarations(a0) { return getAstCollectors().collectTopLevelFunctionDeclarations(a0); }
+function extractDirectFunctionExpressionInitializer(a0) { return getAstCollectors().extractDirectFunctionExpressionInitializer(a0); }
+function extractDirectArrowFunctionInitializer(a0) { return getAstCollectors().extractDirectArrowFunctionInitializer(a0); }
+function extractDirectCallableInitializer(a0, a1) { return getAstCollectors().extractDirectCallableInitializer(a0, a1); }
+function collectTopLevelArrowFunctionBindings(a0) { return getAstCollectors().collectTopLevelArrowFunctionBindings(a0); }
+function collectTopLevelFunctionExpressionBindings(a0) { return getAstCollectors().collectTopLevelFunctionExpressionBindings(a0); }
+function sanitizeFunctionSymbolSuffix(a0) { return getAstCollectors().sanitizeFunctionSymbolSuffix(a0); }
+function collectTopLevelAssignedFunctionExpressionBindings(a0) { return getAstCollectors().collectTopLevelAssignedFunctionExpressionBindings(a0); }
+function collectTopLevelObjectLiteralFunctionExpressionBindings(a0) { return getAstCollectors().collectTopLevelObjectLiteralFunctionExpressionBindings(a0); }
+function collectTopLevelObjectLiteralPropertyTypeInfo(a0) { return getAstCollectors().collectTopLevelObjectLiteralPropertyTypeInfo(a0); }
+function collectTopLevelPrototypeHeritageMap(a0) { return getAstCollectors().collectTopLevelPrototypeHeritageMap(a0); }
+function collectTopLevelCallArgumentFunctionExpressionBindings(a0) { return getAstCollectors().collectTopLevelCallArgumentFunctionExpressionBindings(a0); }
+function collectTopLevelForEachArrowFunctionBindings(a0) { return getAstCollectors().collectTopLevelForEachArrowFunctionBindings(a0); }
+function nodeContainsThisReference(a0) { return getAstCollectors().nodeContainsThisReference(a0); }
+function collectNewExpressionTargetNames(a0) { return getAstCollectors().collectNewExpressionTargetNames(a0); }
+function collectTopLevelConstructorFunctionExpressionBindings(a0) { return getAstCollectors().collectTopLevelConstructorFunctionExpressionBindings(a0); }
+function rewriteConstructorThisReferences(a0) { return getAstCollectors().rewriteConstructorThisReferences(a0); }
+function rewriteObjectLiteralMethodThisReferences(a0) { return getAstCollectors().rewriteObjectLiteralMethodThisReferences(a0); }
+function extractClassDeclarationFromStatement(a0) { return getAstCollectors().extractClassDeclarationFromStatement(a0); }
+function collectTopLevelClassDeclarations(a0) { return getAstCollectors().collectTopLevelClassDeclarations(a0); }
+function extractClassDeclarationName(a0) { return getAstCollectors().extractClassDeclarationName(a0); }
+function extractClassHeritageName(a0) { return getAstCollectors().extractClassHeritageName(a0); }
+function extractClassMethodDefinitions(a0) { return getAstCollectors().extractClassMethodDefinitions(a0); }
+function extractClassMethodEntries(a0) { return getAstCollectors().extractClassMethodEntries(a0); }
+function extractMethodDefinitionName(a0) { return getAstCollectors().extractMethodDefinitionName(a0); }
+function extractMethodParameterNames(a0) { return getAstCollectors().extractMethodParameterNames(a0); }
+function extractFunctionDeclarationName(a0) { return getAstCollectors().extractFunctionDeclarationName(a0); }
+function collectTopLevelFunctionNames(a0) { return getAstCollectors().collectTopLevelFunctionNames(a0); }
+function functionBodyUsesArguments(a0) { return getAstCollectors().functionBodyUsesArguments(a0); }
+function collectLocalFunctionArgumentsInfo(a0) { return getAstCollectors().collectLocalFunctionArgumentsInfo(a0); }
+function collectTopLevelBindingNames(a0) { return getAstCollectors().collectTopLevelBindingNames(a0); }
+function collectTopLevelClassNames(a0) { return getAstCollectors().collectTopLevelClassNames(a0); }
+function collectTopLevelClassHeritageMap(a0) { return getAstCollectors().collectTopLevelClassHeritageMap(a0); }
+function collectTopLevelLambdaBindingInfo(a0) { return getAstCollectors().collectTopLevelLambdaBindingInfo(a0); }
 function extractCaptureAwareLambdaBindingInfoFromExpression(exprNode, lambdaCompileContext) {
   if (!exprNode) {
     return null;
@@ -429,10 +422,10 @@ function collectVisibleLambdaBindingStatesAtNode(targetNode, compileContext) {
       const variableDeclarationList = (declarationNode.children || []).find(
         (child) => child && child.kind === 'nonterminal' && child.name === 'variableDeclarationList'
       );
-      const declarations = extractVariableDeclarations(variableDeclarationList);
+      const declarations = extractVariableDeclarations(variableDeclarationList, null);
       for (const declaration of declarations) {
-        const bindingName = extractVariableDeclarationName(declaration);
-        const initializerExpr = extractVariableDeclarationInitializer(declaration);
+        const bindingName = extractVariableDeclarationName(declaration, null);
+        const initializerExpr = extractVariableDeclarationInitializer(declaration, null);
         applyBindingState(bindingName, initializerExpr);
       }
     }
@@ -475,7 +468,7 @@ function collectVisibleLambdaBindingStatesAtNode(targetNode, compileContext) {
       return;
     }
 
-    const lhsIdentifier = lowerIdentifierFromLeftHandSideExpression(assignmentChildren[0]);
+    const lhsIdentifier = lowerIdentifierFromLeftHandSideExpression(assignmentChildren[0], null);
     applyBindingState(lhsIdentifier, assignmentChildren[2], true);
   }
 
@@ -664,16 +657,16 @@ function collectVisibleVariableBindingsAtNode(targetNode, compileContext) {
       const variableDeclarationList = (declarationNode.children || []).find(
         (child) => child && child.kind === 'nonterminal' && child.name === 'variableDeclarationList'
       ) || findFirstNonterminal(declarationNode, 'variableDeclarationList');
-      const declarations = extractVariableDeclarations(variableDeclarationList);
+      const declarations = extractVariableDeclarations(variableDeclarationList, null);
       for (const declaration of declarations) {
-        const bindingName = extractVariableDeclarationName(declaration);
+        const bindingName = extractVariableDeclarationName(declaration, null);
         if (!bindingName) {
           const bindingPattern = (declaration.children || []).find(
             (child) => child && child.kind === 'nonterminal' && child.name === 'bindingPattern'
           );
           const arrayBindingPattern = bindingPattern && findFirstNonterminal(bindingPattern, 'arrayBindingPattern');
           const objectBindingPattern = bindingPattern && findFirstNonterminal(bindingPattern, 'objectBindingPattern');
-          const initializerExpression = extractVariableDeclarationInitializer(declaration);
+          const initializerExpression = extractVariableDeclarationInitializer(declaration, null);
           const arrayBindings = extractSimpleArrayBindingEntries(arrayBindingPattern);
           if (arrayBindings && initializerExpression) {
             for (const arrayBinding of arrayBindings) {
@@ -698,7 +691,7 @@ function collectVisibleVariableBindingsAtNode(targetNode, compileContext) {
         }
         bindings.set(bindingName, {
           kind: declarationIsConst ? 'initializer' : 'mutable-binding',
-          expressionNode: extractVariableDeclarationInitializer(declaration)
+          expressionNode: extractVariableDeclarationInitializer(declaration, null)
         });
       }
     }
@@ -802,11 +795,11 @@ function collectVisibleVariableBindingsAtNode(targetNode, compileContext) {
 function staticStringLiteralCpp(value) {
   return JSON.stringify(value == null ? '' : String(value))
     .replace(/;/g, '\\073')
-    .replace(/\{/g, '\\173')
-    .replace(/\}/g, '\\175')
-    .replace(/\/\//g, '\\057\\057')
-    .replace(/\/\*/g, '\\057*')
-    .replace(/\*\//g, '*\\057');
+    .replace(new RegExp("\\{", "g"), '\\173')
+    .replace(new RegExp("\\}", "g"), '\\175')
+    .replace(new RegExp("\\/\\/", "g"), '\\057\\057')
+    .replace(new RegExp("\\/\\*", "g"), '\\057*')
+    .replace(new RegExp("\\*\\/", "g"), '*\\057');
 }
 
 function extractComputedMemberAccessInfo(memberExpressionNode) {
@@ -877,10 +870,10 @@ function lowerComputedMemberAccessValue(computedInfo, compileContext) {
   }
 
   const baseModel = compileContext
-    ? resolveStaticModelFromExpression(computedInfo.baseExpressionNode, computedInfo.baseExpressionNode, compileContext)
+    ? resolveStaticModelFromExpression(computedInfo.baseExpressionNode, computedInfo.baseExpressionNode, compileContext, new Set())
     : null;
   const propertyModel = compileContext
-    ? resolveStaticModelFromExpression(computedInfo.propertyExpressionNode, computedInfo.propertyExpressionNode, compileContext)
+    ? resolveStaticModelFromExpression(computedInfo.propertyExpressionNode, computedInfo.propertyExpressionNode, compileContext, new Set())
     : null;
 
   if (propertyModel && propertyModel.kind === 'string') {
@@ -894,11 +887,20 @@ function lowerComputedMemberAccessValue(computedInfo, compileContext) {
   return `__maia_runtime_value_get_index((void*)(${normalizedBase}), (int)(${loweredProperty}))`;
 }
 
-const { createStaticModel } = require('./ecmascript/static-model');
+const _createStaticModelMod = require('./ecmascript/static-model');
+function createStaticModel(deps) { return _createStaticModelMod.createStaticModel(deps); }
 let _staticModel = null;
 function getStaticModel() {
   if (!_staticModel) {
     _staticModel = createStaticModel({
+      walk,
+      flattenNodeText,
+      hasNonterminal,
+      nodeContainsTarget,
+      findFirstIdentifierValue,
+      findNodePath,
+      findFirstTerminalByToken,
+      findFirstNonterminal,
       collectVisibleVariableBindingsAtNode,
       extractArrayLiteralElements,
       extractObjectLiteralProperties,
@@ -922,29 +924,29 @@ function getStaticModel() {
   }
   return _staticModel;
 }
-function resolveStaticModelFromExpression(...args) { return getStaticModel().resolveStaticModelFromExpression(...args); }
-function lowerStaticModelToExpression(...args) { return getStaticModel().lowerStaticModelToExpression(...args); }
-function lowerStaticModelToRuntimeExpression(...args) { return getStaticModel().lowerStaticModelToRuntimeExpression(...args); }
-function staticModelToJsString(...args) { return getStaticModel().staticModelToJsString(...args); }
-function resolveStaticSearchFromIndex(...args) { return getStaticModel().resolveStaticSearchFromIndex(...args); }
-function extractCallableReturnExpressionNode(...args) { return getStaticModel().extractCallableReturnExpressionNode(...args); }
-function extractCallableParameterNames(...args) { return getStaticModel().extractCallableParameterNames(...args); }
-function extractOutermostCallMemberExpression(...args) { return getStaticModel().extractOutermostCallMemberExpression(...args); }
-function extractCallExpressionMemberAndArgs(...args) { return getStaticModel().extractCallExpressionMemberAndArgs(...args); }
-function applyStaticStringMethodModel(...args) { return getStaticModel().applyStaticStringMethodModel(...args); }
-function applyStaticArrayCallbackModel(...args) { return getStaticModel().applyStaticArrayCallbackModel(...args); }
-function resolveStaticArrowCaptureModels(...args) { return getStaticModel().resolveStaticArrowCaptureModels(...args); }
-function applyStaticArrowCallModel(...args) { return getStaticModel().applyStaticArrowCallModel(...args); }
-function resolveStaticModelFromCallChainSuffix(...args) { return getStaticModel().resolveStaticModelFromCallChainSuffix(...args); }
-function findCallableNodeFromExpression(...args) { return getStaticModel().findCallableNodeFromExpression(...args); }
-function resolveCallableNodeFromExpression(...args) { return getStaticModel().resolveCallableNodeFromExpression(...args); }
-function resolveFlatStaticPrimitiveModel(...args) { return getStaticModel().resolveFlatStaticPrimitiveModel(...args); }
-function resolveStaticPromiseSeedModel(...args) { return getStaticModel().resolveStaticPromiseSeedModel(...args); }
-function analyzeStaticPromiseThenChain(...args) { return getStaticModel().analyzeStaticPromiseThenChain(...args); }
-function tryLowerStaticPromiseThenChain(...args) { return getStaticModel().tryLowerStaticPromiseThenChain(...args); }
-function evaluateStaticExpressionModel(...args) { return getStaticModel().evaluateStaticExpressionModel(...args); }
-function tryResolveStaticFilterResultModel(...args) { return getStaticModel().tryResolveStaticFilterResultModel(...args); }
-function tryResolveStaticMapResultModel(...args) { return getStaticModel().tryResolveStaticMapResultModel(...args); }
+function resolveStaticModelFromExpression(a0, a1, a2, a3) { return getStaticModel().resolveStaticModelFromExpression(a0, a1, a2, a3); }
+function lowerStaticModelToExpression(a0) { return getStaticModel().lowerStaticModelToExpression(a0); }
+function lowerStaticModelToRuntimeExpression(a0) { return getStaticModel().lowerStaticModelToRuntimeExpression(a0); }
+function staticModelToJsString(a0) { return getStaticModel().staticModelToJsString(a0); }
+function resolveStaticSearchFromIndex(a0, a1, a2, a3) { return getStaticModel().resolveStaticSearchFromIndex(a0, a1, a2, a3); }
+function extractCallableReturnExpressionNode(a0) { return getStaticModel().extractCallableReturnExpressionNode(a0); }
+function extractCallableParameterNames(a0) { return getStaticModel().extractCallableParameterNames(a0); }
+function extractOutermostCallMemberExpression(a0) { return getStaticModel().extractOutermostCallMemberExpression(a0); }
+function extractCallExpressionMemberAndArgs(a0) { return getStaticModel().extractCallExpressionMemberAndArgs(a0); }
+function applyStaticStringMethodModel(a0, a1, a2) { return getStaticModel().applyStaticStringMethodModel(a0, a1, a2); }
+function applyStaticArrayCallbackModel(a0, a1, a2, a3, a4, a5) { return getStaticModel().applyStaticArrayCallbackModel(a0, a1, a2, a3, a4, a5); }
+function resolveStaticArrowCaptureModels(a0, a1, a2, a3) { return getStaticModel().resolveStaticArrowCaptureModels(a0, a1, a2, a3); }
+function applyStaticArrowCallModel(a0, a1, a2, a3, a4) { return getStaticModel().applyStaticArrowCallModel(a0, a1, a2, a3, a4); }
+function resolveStaticModelFromCallChainSuffix(a0, a1, a2, a3, a4, a5) { return getStaticModel().resolveStaticModelFromCallChainSuffix(a0, a1, a2, a3, a4, a5); }
+function findCallableNodeFromExpression(a0) { return getStaticModel().findCallableNodeFromExpression(a0); }
+function resolveCallableNodeFromExpression(a0, a1) { return getStaticModel().resolveCallableNodeFromExpression(a0, a1); }
+function resolveFlatStaticPrimitiveModel(a0) { return getStaticModel().resolveFlatStaticPrimitiveModel(a0); }
+function resolveStaticPromiseSeedModel(a0, a1, a2, a3) { return getStaticModel().resolveStaticPromiseSeedModel(a0, a1, a2, a3); }
+function analyzeStaticPromiseThenChain(a0, a1, a2) { return getStaticModel().analyzeStaticPromiseThenChain(a0, a1, a2); }
+function tryLowerStaticPromiseThenChain(a0, a1) { return getStaticModel().tryLowerStaticPromiseThenChain(a0, a1); }
+function evaluateStaticExpressionModel(a0, a1, a2) { return getStaticModel().evaluateStaticExpressionModel(a0, a1, a2); }
+function tryResolveStaticFilterResultModel(a0, a1, a2, a3, a4, a5) { return getStaticModel().tryResolveStaticFilterResultModel(a0, a1, a2, a3, a4, a5); }
+function tryResolveStaticMapResultModel(a0, a1, a2, a3, a4) { return getStaticModel().tryResolveStaticMapResultModel(a0, a1, a2, a3, a4); }
 
 function lowerOpaqueMemberAccessChain(baseExpression, segments) {
   if (!baseExpression || !Array.isArray(segments) || segments.length < 2) {
@@ -978,7 +980,8 @@ function resolveStaticMemberAccessExpression(segments, targetNode, compileContex
   let model = resolveStaticModelFromExpression(
     { kind: 'nonterminal', name: 'identifier', children: [{ kind: 'terminal', token: 'Identifier', value: segments[0] }] },
     targetNode,
-    compileContext
+    compileContext,
+    new Set()
   );
   if (!model) {
     return null;
@@ -1046,9 +1049,9 @@ function collectBindingNamesFromStatement(statementNode) {
   const variableDeclarationList = (declarationNode.children || []).find(
     (child) => child && child.kind === 'nonterminal' && child.name === 'variableDeclarationList'
   );
-  const declarations = extractVariableDeclarations(variableDeclarationList);
+  const declarations = extractVariableDeclarations(variableDeclarationList, null);
   for (const declaration of declarations) {
-    const name = extractVariableDeclarationName(declaration);
+    const name = extractVariableDeclarationName(declaration, null);
     if (name) {
       names.push(name);
     }
@@ -1068,7 +1071,7 @@ function extractStatementsFromScopeContainer(containerNode) {
       .map((sourceElement) => (sourceElement.children || []).find(
         (child) => child && child.kind === 'nonterminal' && child.name === 'statement'
       ))
-      .filter(Boolean);
+      .filter((v) => Boolean(v));
   }
 
   if (containerNode.name === 'block') {
@@ -1146,9 +1149,9 @@ function findBoundVariableInitializerExpressionAtNode(name, node, compileContext
       const declarationListNode = (declarationNode.children || []).find(
         (child) => child && child.kind === 'nonterminal' && child.name === 'variableDeclarationList'
       ) || findFirstNonterminal(declarationNode, 'variableDeclarationList');
-      for (const variableDeclaration of extractVariableDeclarations(declarationListNode)) {
-        if (extractVariableDeclarationName(variableDeclaration) === name) {
-          return finish(extractVariableDeclarationInitializer(variableDeclaration));
+      for (const variableDeclaration of extractVariableDeclarations(declarationListNode, null)) {
+        if (extractVariableDeclarationName(variableDeclaration, null) === name) {
+          return finish(extractVariableDeclarationInitializer(variableDeclaration, null));
         }
       }
     }
@@ -1855,6 +1858,29 @@ function extractNewExpressionMemberAndArgs(memberExpressionNode) {
   return { ctorMemberNode, argsNode, argExprs };
 }
 
+function buildCallableIterationContext(
+  tree,
+  iterStaticModelCache,
+  iterStaticModelNullSentinel,
+  iterVisibleBindingsCache,
+  baseCompileContext,
+  callableParameterTypesByNode
+) {
+  return {
+    tree,
+    _staticModelCache: iterStaticModelCache,
+    _staticModelNullSentinel: iterStaticModelNullSentinel,
+    _visibleVariableBindingsCache: iterVisibleBindingsCache,
+    _inferExprTypeCache: new WeakMap(),
+    _inferExprTypeActive: new WeakSet(),
+    topLevelFunctionExpressionSymbols: baseCompileContext ? baseCompileContext.topLevelFunctionExpressionSymbols : new Map(),
+    topLevelArrowFunctionSymbols: baseCompileContext ? baseCompileContext.topLevelArrowFunctionSymbols : new Map(),
+    topLevelAssignedFunctionExpressionSymbols: baseCompileContext ? baseCompileContext.topLevelAssignedFunctionExpressionSymbols : new Map(),
+    functionReturnTypes: baseCompileContext ? baseCompileContext.functionReturnTypes : new Map(),
+    callableParameterTypesByNode
+  };
+}
+
 function collectCallableParameterCppTypes(tree, baseCompileContext = null) {
   const callableByKey = new Map();
   const callableParameterTypesByNode = new Map();
@@ -1894,22 +1920,18 @@ function collectCallableParameterCppTypes(tree, baseCompileContext = null) {
   const iterStaticModelCache = (baseCompileContext && baseCompileContext._staticModelCache) || new WeakMap();
   const iterStaticModelNullSentinel = (baseCompileContext && baseCompileContext._staticModelNullSentinel) || Symbol('iter-static-model-null');
   const iterVisibleBindingsCache = (baseCompileContext && baseCompileContext._visibleVariableBindingsCache) || new WeakMap();
-  const buildIterationContext = () => ({
-    tree,
-    _staticModelCache: iterStaticModelCache,
-    _staticModelNullSentinel: iterStaticModelNullSentinel,
-    _visibleVariableBindingsCache: iterVisibleBindingsCache,
-    _inferExprTypeCache: new WeakMap(),
-    _inferExprTypeActive: new WeakSet(),
-    topLevelFunctionExpressionSymbols: baseCompileContext ? baseCompileContext.topLevelFunctionExpressionSymbols : new Map(),
-    topLevelArrowFunctionSymbols: baseCompileContext ? baseCompileContext.topLevelArrowFunctionSymbols : new Map(),
-    topLevelAssignedFunctionExpressionSymbols: baseCompileContext ? baseCompileContext.topLevelAssignedFunctionExpressionSymbols : new Map(),
-    functionReturnTypes: baseCompileContext ? baseCompileContext.functionReturnTypes : new Map(),
-    callableParameterTypesByNode
-  });
-
   const mergeCallbackParamTypeHints = (callbackExprNode, hintedCppTypes = []) => {
-    const callbackNode = resolveCallableNodeFromExpression(callbackExprNode, buildIterationContext());
+    const callbackNode = resolveCallableNodeFromExpression(
+      callbackExprNode,
+      buildCallableIterationContext(
+        tree,
+        iterStaticModelCache,
+        iterStaticModelNullSentinel,
+        iterVisibleBindingsCache,
+        baseCompileContext,
+        callableParameterTypesByNode
+      )
+    );
     if (!callbackNode) {
       return false;
     }
@@ -1936,7 +1958,14 @@ function collectCallableParameterCppTypes(tree, baseCompileContext = null) {
 
   for (let iteration = 0; iteration < 6; iteration += 1) {
     let changed = false;
-    const iterationContext = buildIterationContext();
+    const iterationContext = buildCallableIterationContext(
+      tree,
+      iterStaticModelCache,
+      iterStaticModelNullSentinel,
+      iterVisibleBindingsCache,
+      baseCompileContext,
+      callableParameterTypesByNode
+    );
 
     const mergeArgTypesIntoCallable = (callableInfo, argExprs) => {
       if (!callableInfo || !callableInfo.callableNode) {
@@ -1952,7 +1981,7 @@ function collectCallableParameterCppTypes(tree, baseCompileContext = null) {
         if (!parameterName || !argExpr) {
           continue;
         }
-        const inferredCppType = inferPreciseCppTypeFromExpression(argExpr, iterationContext)
+        const inferredCppType = inferPreciseCppTypeFromExpression(argExpr, iterationContext, new Map())
           || inferCppParamTypeFromExprType(inferExprType(argExpr, iterationContext));
         const mergedType = mergeInferredCppParamTypes(currentTypes.get(parameterName), inferredCppType);
         if (mergedType !== currentTypes.get(parameterName)) {
@@ -2028,14 +2057,20 @@ function collectCallableParameterCppTypes(tree, baseCompileContext = null) {
   return callableParameterTypesByNode;
 }
 
-const CPP_RESERVED_KEYWORDS = new Set([
-  'operator', 'template', 'typename', 'namespace', 'using', 'virtual', 'inline',
-  'friend', 'explicit', 'mutable', 'struct', 'union', 'typedef', 'register', 'asm',
-  'sizeof', 'signed', 'unsigned', 'short', 'long', 'char', 'int', 'float', 'double',
-  'bool', 'and', 'or', 'not', 'xor', 'bitand', 'bitor', 'compl', 'auto', 'goto'
-]);
+let _cppReservedKeywords = null;
+function getCppReservedKeywords() {
+  if (!_cppReservedKeywords) {
+    _cppReservedKeywords = new Set([
+      'operator', 'template', 'typename', 'namespace', 'using', 'virtual', 'inline',
+      'friend', 'explicit', 'mutable', 'struct', 'union', 'typedef', 'register', 'asm',
+      'sizeof', 'signed', 'unsigned', 'short', 'long', 'char', 'int', 'float', 'double',
+      'bool', 'and', 'or', 'not', 'xor', 'bitand', 'bitor', 'compl', 'auto', 'goto'
+    ]);
+  }
+  return _cppReservedKeywords;
+}
 function sanitizeCppIdentifier(name) {
-  return CPP_RESERVED_KEYWORDS.has(name) ? `__maia_kw_${name}` : name;
+  return getCppReservedKeywords().has(name) ? `__maia_kw_${name}` : name;
 }
 
 function buildCppParamsFromFunctionNode(functionNode, functionName = null, compileContext = null) {
@@ -2193,7 +2228,7 @@ function hostCallNeedsReceiverArg(hostSymbol, directPropertyName, baseExpression
   if (/^__str__/.test(hostSymbol)) {
     return true;
   }
-  if (/^__.*__(map|filter|reduce|reduceRight|includes|indexOf|lastIndexOf|find|findIndex|forEach)$/.test(hostSymbol)) {
+  if (new RegExp("^__.*__(map|filter|reduce|reduceRight|includes|indexOf|lastIndexOf|find|findIndex|forEach)$").test(hostSymbol)) {
     return true;
   }
   return false;
@@ -2293,11 +2328,18 @@ function lowerIdentifierValue(identifierValue, compileContext = null) {
   return sanitizeCppIdentifier(identifierValue);
 }
 
-const { createTypeInference } = require('./ecmascript/type-inference');
+const _createTypeInferenceMod = require('./ecmascript/type-inference');
+function createTypeInference(deps) { return _createTypeInferenceMod.createTypeInference(deps); }
 let _typeInference = null;
 function getTypeInference() {
   if (!_typeInference) {
     _typeInference = createTypeInference({
+      walk,
+      findFirstIdentifierValue,
+      findFirstNonterminal,
+      findFirstTerminalByToken,
+      findNodePath,
+      hasNonterminal,
       EXPR_PASSTHROUGH_NODES,
       INFIX_EXPRESSION_NODES,
       INT_ONLY_INFIX_OPERATORS,
@@ -2333,23 +2375,23 @@ function getTypeInference() {
   }
   return _typeInference;
 }
-function inferExprType(...args) { return getTypeInference().inferExprType(...args); }
-function _inferExprTypeUncached(...args) { return getTypeInference()._inferExprTypeUncached(...args); }
-function inferPreciseCppTypeFromExpression(...args) { return getTypeInference().inferPreciseCppTypeFromExpression(...args); }
-function cppArgType(...args) { return getTypeInference().cppArgType(...args); }
-function inferDirectNewClassCppType(...args) { return getTypeInference().inferDirectNewClassCppType(...args); }
-function inferInitializerCppType(...args) { return getTypeInference().inferInitializerCppType(...args); }
-function defaultCppValue(...args) { return getTypeInference().defaultCppValue(...args); }
-function castReturnExpression(...args) { return getTypeInference().castReturnExpression(...args); }
-function isStringLikeLoweredReturnExpression(...args) { return getTypeInference().isStringLikeLoweredReturnExpression(...args); }
-function buildFlattenedWeakMapPropertyWrites(...args) { return getTypeInference().buildFlattenedWeakMapPropertyWrites(...args); }
-function collectFunctionBodyStatementNodes(...args) { return getTypeInference().collectFunctionBodyStatementNodes(...args); }
-function collectReturnExpressionNodesFromStatement(...args) { return getTypeInference().collectReturnExpressionNodesFromStatement(...args); }
-function inferReturnExpressionCppType(...args) { return getTypeInference().inferReturnExpressionCppType(...args); }
-function inferFunctionReturnCppType(...args) { return getTypeInference().inferFunctionReturnCppType(...args); }
-function inferTopLevelFunctionReturnTypes(...args) { return getTypeInference().inferTopLevelFunctionReturnTypes(...args); }
-function refineFunctionReturnTypesWithParameterInfo(...args) { return getTypeInference().refineFunctionReturnTypesWithParameterInfo(...args); }
-function refineFunctionReturnTypesWithLoweredExpressions(...args) { return getTypeInference().refineFunctionReturnTypesWithLoweredExpressions(...args); }
+function inferExprType(a0, a1) { return getTypeInference().inferExprType(a0, a1); }
+function _inferExprTypeUncached(a0, a1) { return getTypeInference()._inferExprTypeUncached(a0, a1); }
+function inferPreciseCppTypeFromExpression(a0, a1, a2) { return getTypeInference().inferPreciseCppTypeFromExpression(a0, a1, a2); }
+function cppArgType(a0) { return getTypeInference().cppArgType(a0); }
+function inferDirectNewClassCppType(a0, a1) { return getTypeInference().inferDirectNewClassCppType(a0, a1); }
+function inferInitializerCppType(a0, a1) { return getTypeInference().inferInitializerCppType(a0, a1); }
+function defaultCppValue(a0) { return getTypeInference().defaultCppValue(a0); }
+function castReturnExpression(a0, a1) { return getTypeInference().castReturnExpression(a0, a1); }
+function isStringLikeLoweredReturnExpression(a0) { return getTypeInference().isStringLikeLoweredReturnExpression(a0); }
+function buildFlattenedWeakMapPropertyWrites(a0, a1, a2, a3) { return getTypeInference().buildFlattenedWeakMapPropertyWrites(a0, a1, a2, a3); }
+function collectFunctionBodyStatementNodes(a0) { return getTypeInference().collectFunctionBodyStatementNodes(a0); }
+function collectReturnExpressionNodesFromStatement(a0, a1) { return getTypeInference().collectReturnExpressionNodesFromStatement(a0, a1); }
+function inferReturnExpressionCppType(a0, a1) { return getTypeInference().inferReturnExpressionCppType(a0, a1); }
+function inferFunctionReturnCppType(a0, a1) { return getTypeInference().inferFunctionReturnCppType(a0, a1); }
+function inferTopLevelFunctionReturnTypes(a0) { return getTypeInference().inferTopLevelFunctionReturnTypes(a0); }
+function refineFunctionReturnTypesWithParameterInfo(a0, a1, a2) { return getTypeInference().refineFunctionReturnTypesWithParameterInfo(a0, a1, a2); }
+function refineFunctionReturnTypesWithLoweredExpressions(a0, a1) { return getTypeInference().refineFunctionReturnTypesWithLoweredExpressions(a0, a1); }
 
 function collectArgumentExpressions(argListNode) {
   if (!argListNode || argListNode.kind !== 'nonterminal' || argListNode.name !== 'argumentList') {
@@ -2594,7 +2636,7 @@ function isDroppedDirectJsRuntimeMethodCallExpression(node, compileContext) {
   }
 
   const staticallyLowered = lowerStaticModelToRuntimeExpression(
-    resolveStaticModelFromExpression(callExpressionNode, callExpressionNode, compileContext)
+    resolveStaticModelFromExpression(callExpressionNode, callExpressionNode, compileContext, new Set())
   );
   if (staticallyLowered !== null || tryLowerStaticPromiseThenChain(callExpressionNode, compileContext) !== null) {
     return false;
@@ -2699,11 +2741,21 @@ function collectAdditiveStringPieces(node, out) {
   }
 }
 
-const { createLiteralLambdaLowering } = require('./ecmascript/literal-lambda-lowering');
+const _createLiteralLambdaLoweringMod = require('./ecmascript/literal-lambda-lowering');
+function createLiteralLambdaLowering(deps) { return _createLiteralLambdaLoweringMod.createLiteralLambdaLowering(deps); }
 let _literalLambdaLowering = null;
 function getLiteralLambdaLowering() {
   if (!_literalLambdaLowering) {
     _literalLambdaLowering = createLiteralLambdaLowering({
+      walk,
+      findFirstIdentifierValue,
+      findNodePath,
+      nodeContainsTarget,
+      findFirstTerminalByToken,
+      findFirstNonterminal,
+      closures,
+      iterators,
+      atomics,
       collectArgumentExpressions,
       collectBindingNamesFromStatement,
       err,
@@ -2725,6 +2777,8 @@ function getLiteralLambdaLowering() {
       reportUnsupportedLowering,
       resolveFlatStaticPrimitiveModel,
       resolveStaticModelFromExpression,
+      extractSimpleArrayBindingEntries,
+      extractSimpleObjectBindingEntries,
       staticModelToJsString,
       staticStringLiteralCpp,
       tryLowerDynamicHandleMethodCall,
@@ -2734,40 +2788,47 @@ function getLiteralLambdaLowering() {
   }
   return _literalLambdaLowering;
 }
-function collectConsoleConcatExpressionPieces(...args) { return getLiteralLambdaLowering().collectConsoleConcatExpressionPieces(...args); }
-function lowerConsoleConcatPieceAsCString(...args) { return getLiteralLambdaLowering().lowerConsoleConcatPieceAsCString(...args); }
-function tryLowerConsoleLogConcatExpression(...args) { return getLiteralLambdaLowering().tryLowerConsoleLogConcatExpression(...args); }
-function lowerRequiredExpressionValue(...args) { return getLiteralLambdaLowering().lowerRequiredExpressionValue(...args); }
-function lowerConsoleLogArgumentExpression(...args) { return getLiteralLambdaLowering().lowerConsoleLogArgumentExpression(...args); }
-function lowerConsoleLogCallArguments(...args) { return getLiteralLambdaLowering().lowerConsoleLogCallArguments(...args); }
-function lowerConditionalExpressionValue(...args) { return getLiteralLambdaLowering().lowerConditionalExpressionValue(...args); }
-function lowerMemberExpressionNewCallValue(...args) { return getLiteralLambdaLowering().lowerMemberExpressionNewCallValue(...args); }
-function extractObjectLiteralProperties(...args) { return getLiteralLambdaLowering().extractObjectLiteralProperties(...args); }
-function extractObjectLiteralOperations(...args) { return getLiteralLambdaLowering().extractObjectLiteralOperations(...args); }
-function lowerObjectLiteralValue(...args) { return getLiteralLambdaLowering().lowerObjectLiteralValue(...args); }
-function extractArrayLiteralElements(...args) { return getLiteralLambdaLowering().extractArrayLiteralElements(...args); }
-function lowerAdvancedArrayLiteralValue(...args) { return getLiteralLambdaLowering().lowerAdvancedArrayLiteralValue(...args); }
-function takePreludeStatements(...args) { return getLiteralLambdaLowering().takePreludeStatements(...args); }
-function beginDeferredPromiseQueueScope(...args) { return getLiteralLambdaLowering().beginDeferredPromiseQueueScope(...args); }
-function enqueueDeferredPromiseStatement(...args) { return getLiteralLambdaLowering().enqueueDeferredPromiseStatement(...args); }
-function takeDeferredPromiseStatements(...args) { return getLiteralLambdaLowering().takeDeferredPromiseStatements(...args); }
-function resetStatementLoweringState(...args) { return getLiteralLambdaLowering().resetStatementLoweringState(...args); }
-function lowerArrayLiteralValue(...args) { return getLiteralLambdaLowering().lowerArrayLiteralValue(...args); }
-function extractLambdaParameterNames(...args) { return getLiteralLambdaLowering().extractLambdaParameterNames(...args); }
-function extractLambdaParameterDefaultExpressions(...args) { return getLiteralLambdaLowering().extractLambdaParameterDefaultExpressions(...args); }
-function extractLambdaBodyNode(...args) { return getLiteralLambdaLowering().extractLambdaBodyNode(...args); }
-function collectAvailableLambdaCaptureNames(...args) { return getLiteralLambdaLowering().collectAvailableLambdaCaptureNames(...args); }
-function collectLambdaCaptureNames(...args) { return getLiteralLambdaLowering().collectLambdaCaptureNames(...args); }
-function getLambdaRuntimeHookName(...args) { return getLiteralLambdaLowering().getLambdaRuntimeHookName(...args); }
-function getLambdaRuntimeFunctionId(...args) { return getLiteralLambdaLowering().getLambdaRuntimeFunctionId(...args); }
-function lowerArrowFunctionValue(...args) { return getLiteralLambdaLowering().lowerArrowFunctionValue(...args); }
-function normalizeJsStringLiteralForCpp(...args) { return getLiteralLambdaLowering().normalizeJsStringLiteralForCpp(...args); }
-function lowerLiteralValue(...args) { return getLiteralLambdaLowering().lowerLiteralValue(...args); }
-const { createExpressionLowering } = require('./ecmascript/expression-lowering');
+function collectConsoleConcatExpressionPieces(a0, a1, a2) { return getLiteralLambdaLowering().collectConsoleConcatExpressionPieces(a0, a1, a2); }
+function lowerConsoleConcatPieceAsCString(a0, a1) { return getLiteralLambdaLowering().lowerConsoleConcatPieceAsCString(a0, a1); }
+function tryLowerConsoleLogConcatExpression(a0, a1) { return getLiteralLambdaLowering().tryLowerConsoleLogConcatExpression(a0, a1); }
+function lowerRequiredExpressionValue(a0, a1, a2, a3) { return getLiteralLambdaLowering().lowerRequiredExpressionValue(a0, a1, a2, a3); }
+function lowerConsoleLogArgumentExpression(a0, a1) { return getLiteralLambdaLowering().lowerConsoleLogArgumentExpression(a0, a1); }
+function lowerConsoleLogCallArguments(a0, a1) { return getLiteralLambdaLowering().lowerConsoleLogCallArguments(a0, a1); }
+function lowerConditionalExpressionValue(a0, a1) { return getLiteralLambdaLowering().lowerConditionalExpressionValue(a0, a1); }
+function lowerMemberExpressionNewCallValue(a0, a1) { return getLiteralLambdaLowering().lowerMemberExpressionNewCallValue(a0, a1); }
+function extractObjectLiteralProperties(a0, a1) { return getLiteralLambdaLowering().extractObjectLiteralProperties(a0, a1); }
+function extractObjectLiteralOperations(a0, a1) { return getLiteralLambdaLowering().extractObjectLiteralOperations(a0, a1); }
+function lowerObjectLiteralValue(a0, a1) { return getLiteralLambdaLowering().lowerObjectLiteralValue(a0, a1); }
+function extractArrayLiteralElements(a0) { return getLiteralLambdaLowering().extractArrayLiteralElements(a0); }
+function lowerAdvancedArrayLiteralValue(a0, a1) { return getLiteralLambdaLowering().lowerAdvancedArrayLiteralValue(a0, a1); }
+function takePreludeStatements(a0, a1) { return getLiteralLambdaLowering().takePreludeStatements(a0, a1); }
+function beginDeferredPromiseQueueScope(a0) { return getLiteralLambdaLowering().beginDeferredPromiseQueueScope(a0); }
+function enqueueDeferredPromiseStatement(a0, a1, a2) { return getLiteralLambdaLowering().enqueueDeferredPromiseStatement(a0, a1, a2); }
+function takeDeferredPromiseStatements(a0, a1) { return getLiteralLambdaLowering().takeDeferredPromiseStatements(a0, a1); }
+function resetStatementLoweringState(a0) { return getLiteralLambdaLowering().resetStatementLoweringState(a0); }
+function lowerArrayLiteralValue(a0, a1) { return getLiteralLambdaLowering().lowerArrayLiteralValue(a0, a1); }
+function extractLambdaParameterNames(a0) { return getLiteralLambdaLowering().extractLambdaParameterNames(a0); }
+function extractLambdaParameterDefaultExpressions(a0) { return getLiteralLambdaLowering().extractLambdaParameterDefaultExpressions(a0); }
+function extractLambdaBodyNode(a0) { return getLiteralLambdaLowering().extractLambdaBodyNode(a0); }
+function collectAvailableLambdaCaptureNames(a0, a1) { return getLiteralLambdaLowering().collectAvailableLambdaCaptureNames(a0, a1); }
+function collectLambdaCaptureNames(a0, a1) { return getLiteralLambdaLowering().collectLambdaCaptureNames(a0, a1); }
+function getLambdaRuntimeHookName(a0, a1, a2) { return getLiteralLambdaLowering().getLambdaRuntimeHookName(a0, a1, a2); }
+function getLambdaRuntimeFunctionId(a0, a1, a2) { return getLiteralLambdaLowering().getLambdaRuntimeFunctionId(a0, a1, a2); }
+function lowerArrowFunctionValue(a0, a1, a2) { return getLiteralLambdaLowering().lowerArrowFunctionValue(a0, a1, a2); }
+function normalizeJsStringLiteralForCpp(a0) { return getLiteralLambdaLowering().normalizeJsStringLiteralForCpp(a0); }
+function lowerLiteralValue(a0, a1) { return getLiteralLambdaLowering().lowerLiteralValue(a0, a1); }
+const _createExpressionLoweringMod = require('./ecmascript/expression-lowering');
+function createExpressionLowering(deps) { return _createExpressionLoweringMod.createExpressionLowering(deps); }
 let _expressionLowering = null;
 function getExpressionLowering() {
   if (!_expressionLowering) {
     _expressionLowering = createExpressionLowering({
+      walk,
+      flattenNodeText,
+      findFirstIdentifierValue,
+      findFirstNonterminal,
+      closures,
+      atomics,
       EXPR_PASSTHROUGH_NODES,
       INFIX_EXPRESSION_NODES,
       SUPPORTED_INFIX_OPERATORS,
@@ -2814,29 +2875,30 @@ function getExpressionLowering() {
   }
   return _expressionLowering;
 }
-function lowerIdentifierFromLeftHandSideExpression(...args) { return getExpressionLowering().lowerIdentifierFromLeftHandSideExpression(...args); }
-function lowerAssignmentExpressionValue(...args) { return getExpressionLowering().lowerAssignmentExpressionValue(...args); }
-function lowerPostfixExpressionValue(...args) { return getExpressionLowering().lowerPostfixExpressionValue(...args); }
-function lowerUnaryExpressionValue(...args) { return getExpressionLowering().lowerUnaryExpressionValue(...args); }
-function isFractionalNumericExpression(...args) { return getExpressionLowering().isFractionalNumericExpression(...args); }
-function isDynamicHandleMemberExpression(...args) { return getExpressionLowering().isDynamicHandleMemberExpression(...args); }
-function lowerDynamicHandleMemberAsF64(...args) { return getExpressionLowering().lowerDynamicHandleMemberAsF64(...args); }
-function getCallExpressionTrailingPropertyName(...args) { return getExpressionLowering().getCallExpressionTrailingPropertyName(...args); }
-function getCallExpressionTrailingPropertyNames(...args) { return getExpressionLowering().getCallExpressionTrailingPropertyNames(...args); }
-function isDynamicHandleMethodCall(...args) { return getExpressionLowering().isDynamicHandleMethodCall(...args); }
-function isDynamicHandleMethodPropertyCall(...args) { return getExpressionLowering().isDynamicHandleMethodPropertyCall(...args); }
-function lowerDynamicHandleMethodPropertyAsF64(...args) { return getExpressionLowering().lowerDynamicHandleMethodPropertyAsF64(...args); }
-function lowerDynamicHandleMethodPropertyAsString(...args) { return getExpressionLowering().lowerDynamicHandleMethodPropertyAsString(...args); }
-function lowerDynamicHandleMethodAsNumeric(...args) { return getExpressionLowering().lowerDynamicHandleMethodAsNumeric(...args); }
-function lowerDynamicHandleMethodAsString(...args) { return getExpressionLowering().lowerDynamicHandleMethodAsString(...args); }
-function getDynamicHandleMethodCallInfo(...args) { return getExpressionLowering().getDynamicHandleMethodCallInfo(...args); }
-function tryLowerDynamicHandleAggregateValue(...args) { return getExpressionLowering().tryLowerDynamicHandleAggregateValue(...args); }
-function tryLowerDynamicHandleArgument(...args) { return getExpressionLowering().tryLowerDynamicHandleArgument(...args); }
-function tryLowerDynamicHandleMethodCall(...args) { return getExpressionLowering().tryLowerDynamicHandleMethodCall(...args); }
-function lowerInfixExpressionValue(...args) { return getExpressionLowering().lowerInfixExpressionValue(...args); }
-function lowerExponentiationExpressionValue(...args) { return getExpressionLowering().lowerExponentiationExpressionValue(...args); }
-function lowerExpressionValue(...args) { return getExpressionLowering().lowerExpressionValue(...args); }
-const { createRuntimeEmitters } = require('./ecmascript/runtime-emitters');
+function lowerIdentifierFromLeftHandSideExpression(a0, a1) { return getExpressionLowering().lowerIdentifierFromLeftHandSideExpression(a0, a1); }
+function lowerAssignmentExpressionValue(a0, a1) { return getExpressionLowering().lowerAssignmentExpressionValue(a0, a1); }
+function lowerPostfixExpressionValue(a0, a1) { return getExpressionLowering().lowerPostfixExpressionValue(a0, a1); }
+function lowerUnaryExpressionValue(a0, a1) { return getExpressionLowering().lowerUnaryExpressionValue(a0, a1); }
+function isFractionalNumericExpression(a0) { return getExpressionLowering().isFractionalNumericExpression(a0); }
+function isDynamicHandleMemberExpression(a0, a1) { return getExpressionLowering().isDynamicHandleMemberExpression(a0, a1); }
+function lowerDynamicHandleMemberAsF64(a0, a1) { return getExpressionLowering().lowerDynamicHandleMemberAsF64(a0, a1); }
+function getCallExpressionTrailingPropertyName(a0) { return getExpressionLowering().getCallExpressionTrailingPropertyName(a0); }
+function getCallExpressionTrailingPropertyNames(a0) { return getExpressionLowering().getCallExpressionTrailingPropertyNames(a0); }
+function isDynamicHandleMethodCall(a0, a1) { return getExpressionLowering().isDynamicHandleMethodCall(a0, a1); }
+function isDynamicHandleMethodPropertyCall(a0, a1) { return getExpressionLowering().isDynamicHandleMethodPropertyCall(a0, a1); }
+function lowerDynamicHandleMethodPropertyAsF64(a0, a1) { return getExpressionLowering().lowerDynamicHandleMethodPropertyAsF64(a0, a1); }
+function lowerDynamicHandleMethodPropertyAsString(a0, a1) { return getExpressionLowering().lowerDynamicHandleMethodPropertyAsString(a0, a1); }
+function lowerDynamicHandleMethodAsNumeric(a0, a1, a2) { return getExpressionLowering().lowerDynamicHandleMethodAsNumeric(a0, a1, a2); }
+function lowerDynamicHandleMethodAsString(a0, a1) { return getExpressionLowering().lowerDynamicHandleMethodAsString(a0, a1); }
+function getDynamicHandleMethodCallInfo(a0, a1) { return getExpressionLowering().getDynamicHandleMethodCallInfo(a0, a1); }
+function tryLowerDynamicHandleAggregateValue(a0, a1) { return getExpressionLowering().tryLowerDynamicHandleAggregateValue(a0, a1); }
+function tryLowerDynamicHandleArgument(a0, a1) { return getExpressionLowering().tryLowerDynamicHandleArgument(a0, a1); }
+function tryLowerDynamicHandleMethodCall(a0, a1) { return getExpressionLowering().tryLowerDynamicHandleMethodCall(a0, a1); }
+function lowerInfixExpressionValue(a0, a1) { return getExpressionLowering().lowerInfixExpressionValue(a0, a1); }
+function lowerExponentiationExpressionValue(a0, a1) { return getExpressionLowering().lowerExponentiationExpressionValue(a0, a1); }
+function lowerExpressionValue(a0, a1) { return getExpressionLowering().lowerExpressionValue(a0, a1); }
+const _createRuntimeEmittersMod = require('./ecmascript/runtime-emitters');
+function createRuntimeEmitters(deps) { return _createRuntimeEmittersMod.createRuntimeEmitters(deps); }
 let _runtimeEmitters = null;
 function getRuntimeEmitters() {
   if (!_runtimeEmitters) {
@@ -2868,11 +2930,17 @@ function collectLambdaSignatures(tree) { return getRuntimeEmitters().collectLamb
 function emitLambdaRuntimeDeclsCpp(tree) { return getRuntimeEmitters().emitLambdaRuntimeDeclsCpp(tree); }
 function emitLambdaRuntimeFallbackCpp(tree) { return getRuntimeEmitters().emitLambdaRuntimeFallbackCpp(tree); }
 
-const { createCallLowering } = require('./ecmascript/call-lowering');
+const _createCallLoweringMod = require('./ecmascript/call-lowering');
+function createCallLowering(deps) { return _createCallLoweringMod.createCallLowering(deps); }
 let _callLowering = null;
 function getCallLowering() {
   if (!_callLowering) {
     _callLowering = createCallLowering({
+      walk,
+      flattenNodeText,
+      findFirstIdentifierValue,
+      findNodePath,
+      findFirstNonterminal,
       JS_RUNTIME_METHODS,
       buildFlattenedWeakMapPropertyWrites,
       buildLocalFunctionCallArgs,
@@ -2925,13 +2993,13 @@ function getCallLowering() {
   }
   return _callLowering;
 }
-function isSideEffectFreeInlineArgument(...args) { return getCallLowering().isSideEffectFreeInlineArgument(...args); }
-function isUnshadowedUndefinedExpression(...args) { return getCallLowering().isUnshadowedUndefinedExpression(...args); }
-function lowerImmediateCapturedArrowCall(...args) { return getCallLowering().lowerImmediateCapturedArrowCall(...args); }
-function isDirectExpressionStatementCall(...args) { return getCallLowering().isDirectExpressionStatementCall(...args); }
-function lowerImmediateCapturedArrowBlockCall(...args) { return getCallLowering().lowerImmediateCapturedArrowBlockCall(...args); }
-function lowerStaticCapturedForEachCallbacks(...args) { return getCallLowering().lowerStaticCapturedForEachCallbacks(...args); }
-function lowerCallExpressionValue(...args) { return getCallLowering().lowerCallExpressionValue(...args); }
+function isSideEffectFreeInlineArgument(a0) { return getCallLowering().isSideEffectFreeInlineArgument(a0); }
+function isUnshadowedUndefinedExpression(a0, a1) { return getCallLowering().isUnshadowedUndefinedExpression(a0, a1); }
+function lowerImmediateCapturedArrowCall(a0, a1, a2) { return getCallLowering().lowerImmediateCapturedArrowCall(a0, a1, a2); }
+function isDirectExpressionStatementCall(a0, a1) { return getCallLowering().isDirectExpressionStatementCall(a0, a1); }
+function lowerImmediateCapturedArrowBlockCall(a0, a1, a2) { return getCallLowering().lowerImmediateCapturedArrowBlockCall(a0, a1, a2); }
+function lowerStaticCapturedForEachCallbacks(a0, a1, a2, a3) { return getCallLowering().lowerStaticCapturedForEachCallbacks(a0, a1, a2, a3); }
+function lowerCallExpressionValue(a0, a1) { return getCallLowering().lowerCallExpressionValue(a0, a1); }
 function collectHostSignatures(tree, compileContext) {
   const signatures = new Map();
   const usedAsValueHosts = new Set();
@@ -3033,7 +3101,7 @@ function collectHostSignatures(tree, compileContext) {
       : argExprs.map((argExpr) => {
           const t = inferExprType(argExpr, compileContext);
           if (t === 'number' && usedAsValueHosts.has(host)) {
-            const m = resolveStaticModelFromExpression(argExpr, argExpr, compileContext);
+            const m = resolveStaticModelFromExpression(argExpr, argExpr, compileContext, new Set());
             if (m && m.kind === 'number' && Number.isInteger(m.value)) return 'int';
           }
           return t;
@@ -3052,7 +3120,9 @@ function collectHostSignatures(tree, compileContext) {
         : nextArgTypes
     );
   });
-  signatures._usedAsValueHosts = usedAsValueHosts;
+  if (compileContext) {
+    compileContext._usedAsValueHosts = usedAsValueHosts;
+  }
   return signatures;
 }
 
@@ -3086,11 +3156,18 @@ function collectHostConstructorSymbols(tree, compileContext) {
 }
 
 // Returns array of identifier name strings from arrayBindingPattern
-const { createStatementLowering } = require('./ecmascript/statement-lowering');
+const _createStatementLoweringMod = require('./ecmascript/statement-lowering');
+function createStatementLowering(deps) { return _createStatementLoweringMod.createStatementLowering(deps); }
 let _statementLowering = null;
 function getStatementLowering() {
   if (!_statementLowering) {
     _statementLowering = createStatementLowering({
+      walk,
+      flattenNodeText,
+      findFirstIdentifierValue,
+      findFirstNonterminal,
+      closures,
+      iterators,
       beginDeferredPromiseQueueScope,
       castReturnExpression,
       cppArgType,
@@ -3129,19 +3206,19 @@ function getStatementLowering() {
   }
   return _statementLowering;
 }
-function extractArrayBindingIdentifiers(...args) { return getStatementLowering().extractArrayBindingIdentifiers(...args); }
-function extractSimpleArrayBindingEntries(...args) { return getStatementLowering().extractSimpleArrayBindingEntries(...args); }
-function extractObjectBindingIdentifiers(...args) { return getStatementLowering().extractObjectBindingIdentifiers(...args); }
-function extractSimpleObjectBindingEntries(...args) { return getStatementLowering().extractSimpleObjectBindingEntries(...args); }
-function extractVariableDeclarations(...args) { return getStatementLowering().extractVariableDeclarations(...args); }
-function extractVariableDeclarationName(...args) { return getStatementLowering().extractVariableDeclarationName(...args); }
-function extractVariableDeclarationInitializer(...args) { return getStatementLowering().extractVariableDeclarationInitializer(...args); }
-function lowerVariableDeclarations(...args) { return getStatementLowering().lowerVariableDeclarations(...args); }
-function indentation(...args) { return getStatementLowering().indentation(...args); }
-function isIterationStatementNode(...args) { return getStatementLowering().isIterationStatementNode(...args); }
-function allocateLabelTarget(...args) { return getStatementLowering().allocateLabelTarget(...args); }
-function lowerStatementNode(...args) { return getStatementLowering().lowerStatementNode(...args); }
-function lowerProgramToCppStatements(...args) { return getStatementLowering().lowerProgramToCppStatements(...args); }
+function extractArrayBindingIdentifiers(a0, a1) { return getStatementLowering().extractArrayBindingIdentifiers(a0, a1); }
+function extractSimpleArrayBindingEntries(a0) { return getStatementLowering().extractSimpleArrayBindingEntries(a0); }
+function extractObjectBindingIdentifiers(a0, a1) { return getStatementLowering().extractObjectBindingIdentifiers(a0, a1); }
+function extractSimpleObjectBindingEntries(a0) { return getStatementLowering().extractSimpleObjectBindingEntries(a0); }
+function extractVariableDeclarations(a0, a1) { return getStatementLowering().extractVariableDeclarations(a0, a1); }
+function extractVariableDeclarationName(a0, a1) { return getStatementLowering().extractVariableDeclarationName(a0, a1); }
+function extractVariableDeclarationInitializer(a0, a1) { return getStatementLowering().extractVariableDeclarationInitializer(a0, a1); }
+function lowerVariableDeclarations(a0, a1, a2) { return getStatementLowering().lowerVariableDeclarations(a0, a1, a2); }
+function indentation(a0) { return getStatementLowering().indentation(a0); }
+function isIterationStatementNode(a0) { return getStatementLowering().isIterationStatementNode(a0); }
+function allocateLabelTarget(a0, a1, a2) { return getStatementLowering().allocateLabelTarget(a0, a1, a2); }
+function lowerStatementNode(a0, a1, a2, a3) { return getStatementLowering().lowerStatementNode(a0, a1, a2, a3); }
+function lowerProgramToCppStatements(a0, a1, a2) { return getStatementLowering().lowerProgramToCppStatements(a0, a1, a2); }
 function extractFunctionParameterNames(functionNode) {
   if (!functionNode
     || functionNode.kind !== 'nonterminal'
@@ -3201,11 +3278,16 @@ function setupFunctionBoxedScope(fnNode, compileContext, bodyLines) {
   };
 }
 
-const { createCppEmitters } = require('./ecmascript/cpp-emitters');
+const _createCppEmittersMod = require('./ecmascript/cpp-emitters');
+function createCppEmitters(deps) { return _createCppEmittersMod.createCppEmitters(deps); }
 let _cppEmitters = null;
 function getCppEmitters() {
   if (!_cppEmitters) {
     _cppEmitters = createCppEmitters({
+      findFirstIdentifierValue,
+      findFirstNonterminal,
+      nodeContainsTarget,
+      walk,
       beginDeferredPromiseQueueScope,
       buildCppParamsFromFunctionNode,
       castReturnExpression,
@@ -3227,6 +3309,7 @@ function getCppEmitters() {
       extractClassHeritageName,
       extractClassMethodEntries,
       extractFormalParameterNamesFromNode,
+      extractFormalParameterDestructurings: (node) => getLiteralLambdaLowering().extractFormalParameterDestructurings(node),
       extractFunctionDeclarationName,
       extractFunctionParameterNames,
       extractMethodDefinitionName,
@@ -3247,27 +3330,38 @@ function getCppEmitters() {
   }
   return _cppEmitters;
 }
-function emitClosureImplementationsCpp(...args) { return getCppEmitters().emitClosureImplementationsCpp(...args); }
-function emitTopLevelFunctionDefinitions(...args) { return getCppEmitters().emitTopLevelFunctionDefinitions(...args); }
-function emitTopLevelFunctionPrototypes(...args) { return getCppEmitters().emitTopLevelFunctionPrototypes(...args); }
-function pruneUnusedGeneratedFunctionsCpp(...args) { return getCppEmitters().pruneUnusedGeneratedFunctionsCpp(...args); }
-function rewriteClassMethodBodyLinesForWrapper(...args) { return getCppEmitters().rewriteClassMethodBodyLinesForWrapper(...args); }
-function getClassInitWrapperName(...args) { return getCppEmitters().getClassInitWrapperName(...args); }
-function getClassInitWrapperMangledName(...args) { return getCppEmitters().getClassInitWrapperMangledName(...args); }
-function getClassMethodWrapperName(...args) { return getCppEmitters().getClassMethodWrapperName(...args); }
-function emitTopLevelClassDefinitions(...args) { return getCppEmitters().emitTopLevelClassDefinitions(...args); }
-function buildAsyncRuntimeBridgePlan(...args) { return getCppEmitters().buildAsyncRuntimeBridgePlan(...args); }
-function collectTopLevelAsyncFunctionDeclarations(...args) { return getCppEmitters().collectTopLevelAsyncFunctionDeclarations(...args); }
-function findStatementWrapping(...args) { return getCppEmitters().findStatementWrapping(...args); }
-function emitGeneratorFunctionsCpp(...args) { return getCppEmitters().emitGeneratorFunctionsCpp(...args); }
-function emitPromiseAsyncFunctionsCpp(...args) { return getCppEmitters().emitPromiseAsyncFunctionsCpp(...args); }
+function emitClosureImplementationsCpp(a0) { return getCppEmitters().emitClosureImplementationsCpp(a0); }
+function emitTopLevelFunctionDefinitions(a0, a1) { return getCppEmitters().emitTopLevelFunctionDefinitions(a0, a1); }
+function emitTopLevelFunctionPrototypes(a0, a1) { return getCppEmitters().emitTopLevelFunctionPrototypes(a0, a1); }
+function pruneUnusedGeneratedFunctionsCpp(a0) { return getCppEmitters().pruneUnusedGeneratedFunctionsCpp(a0); }
+function rewriteClassMethodBodyLinesForWrapper(a0, a1) { return getCppEmitters().rewriteClassMethodBodyLinesForWrapper(a0, a1); }
+function getClassInitWrapperName(a0) { return getCppEmitters().getClassInitWrapperName(a0); }
+function getClassInitWrapperMangledName(a0, a1) { return getCppEmitters().getClassInitWrapperMangledName(a0, a1); }
+function getClassMethodWrapperName(a0, a1) { return getCppEmitters().getClassMethodWrapperName(a0, a1); }
+function emitTopLevelClassDefinitions(a0, a1) { return getCppEmitters().emitTopLevelClassDefinitions(a0, a1); }
+function buildAsyncRuntimeBridgePlan(a0) { return getCppEmitters().buildAsyncRuntimeBridgePlan(a0); }
+function collectTopLevelAsyncFunctionDeclarations(a0) { return getCppEmitters().collectTopLevelAsyncFunctionDeclarations(a0); }
+function findStatementWrapping(a0, a1) { return getCppEmitters().findStatementWrapping(a0, a1); }
+function emitGeneratorFunctionsCpp(a0, a1) { return getCppEmitters().emitGeneratorFunctionsCpp(a0, a1); }
+function emitPromiseAsyncFunctionsCpp(a0, a1) { return getCppEmitters().emitPromiseAsyncFunctionsCpp(a0, a1); }
 
-const { createCppCodegen } = require('./ecmascript/cpp-codegen');
+const _createCppCodegenMod = require('./ecmascript/cpp-codegen');
+function createCppCodegen(deps) { return _createCppCodegenMod.createCppCodegen(deps); }
 let _cppCodegen = null;
 function getCppCodegen() {
   if (!_cppCodegen) {
     _cppCodegen = createCppCodegen({
+      closures,
+      promises,
+      iterators,
+      atomics,
+      collections,
+      walk,
+      findFirstIdentifierValue,
+      nodeContainsTarget,
+      findFirstNonterminal,
       beginDeferredPromiseQueueScope,
+      buildAsyncIR,
       buildAsyncRuntimeBridgePlan,
       collectArgumentExpressions,
       collectHostConstructorSymbols,
@@ -3307,7 +3401,7 @@ function getCppCodegen() {
   }
   return _cppCodegen;
 }
-function generateCpp(...args) { return getCppCodegen().generateCpp(...args); }
+function generateCpp(a0, a1, a2, a3) { return getCppCodegen().generateCpp(a0, a1, a2, a3); }
 function main() {
   const options = parseArgs(process.argv.slice(2));
   const inputPath = path.resolve(options.file);
@@ -3316,7 +3410,10 @@ function main() {
     err(`input file not found: ${inputPath}`);
   }
 
-  const source = profileStep('readSource', () => fs.readFileSync(inputPath, 'utf8'));
+  let source = profileStep('readSource', () => fs.readFileSync(inputPath, 'utf8'));
+  if (source.startsWith('#!')) {
+    source = '//' + source.slice(2);
+  }
   const hostRegistry = new HostRegistry();
   const collector = new ParseTreeCollector();
   const parser = new Parser(source, collector);

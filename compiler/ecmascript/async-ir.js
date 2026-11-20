@@ -411,7 +411,7 @@ function collectFunctionBodyStatementNodes(functionBodyNode) {
     .map((sourceElement) => (sourceElement.children || []).find(
       (child) => child && child.kind === 'nonterminal' && child.name === 'statement'
     ))
-    .filter(Boolean);
+    .filter((v) => Boolean(v));
 }
 
 function collectAsyncLocalBindings(statementNodes, params) {
@@ -448,7 +448,8 @@ function nodeContains(root, target) {
 
 function collectEnclosingLoopChain(target, root) {
   const chain = [];
-  function visit(node, activeLoops) {
+  let visit = null;
+  visit = (node, activeLoops) => {
     if (!node || !nodeContains(node, target)) return false;
     const isLoop = node.kind === 'nonterminal' && node.name === 'iterationStatement';
     const loopToken = isLoop && (node.children || []).find((child) => child && child.kind === 'terminal' && (child.value === 'for' || child.value === 'while'));
@@ -458,7 +459,7 @@ function collectEnclosingLoopChain(target, root) {
       return true;
     }
     return (node.children || []).some((child) => visit(child, nextLoops));
-  }
+  };
   visit(root, []);
   return chain;
 }

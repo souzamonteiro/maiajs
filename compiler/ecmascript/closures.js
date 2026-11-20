@@ -74,6 +74,49 @@ function collectBodyNode(fnNode, helpers) {
   ) || fnNode;
 }
 
+function collectDestructuredParamNames(fnNode, helpers) {
+  const names = new Set();
+  if (!fnNode || fnNode.kind !== 'nonterminal') {
+    return names;
+  }
+  const container = fnNode.name === 'arrowFunction'
+    ? (fnNode.children || []).find((c) => c && c.kind === 'nonterminal' && c.name === 'arrowFunctionParameters')
+    : fnNode;
+  const formalList = container ? helpers.findFirstNonterminal(container, 'formalParameterList') : null;
+  if (!formalList) {
+    return names;
+  }
+  const collectBindingIds = (sub) => {
+    if (!sub || typeof sub !== 'object') return;
+    if (sub.kind === 'nonterminal' && sub.name === 'propertyName') return;
+    if (sub.kind === 'nonterminal' && (sub.name === 'bindingIdentifier' || sub.name === 'identifierReference' || sub.name === 'identifier')) {
+      const bName = helpers.findFirstIdentifierValue(sub);
+      if (bName) names.add(bName);
+      return;
+    }
+    if (Array.isArray(sub.children)) {
+      for (const c of sub.children) collectBindingIds(c);
+    }
+  };
+  const visitFormalList = (candidate) => {
+    if (!candidate || typeof candidate !== 'object') return;
+    if (candidate.kind === 'nonterminal' && candidate.name === 'formalParameter') {
+      if (helpers.findFirstNonterminal(candidate, 'arrayBindingPattern') || helpers.findFirstNonterminal(candidate, 'objectBindingPattern')) {
+        for (const child of (candidate.children || [])) {
+          if (!child || child.kind !== 'nonterminal' || child.name === 'initializer') continue;
+          collectBindingIds(child);
+        }
+      }
+      return;
+    }
+    if (Array.isArray(candidate.children)) {
+      for (const c of candidate.children) visitFormalList(c);
+    }
+  };
+  visitFormalList(formalList);
+  return names;
+}
+
 function collectOwnDeclaredLocals(scopeRootNode, isProgramRoot, helpers) {
   const locals = new Set();
 
@@ -95,12 +138,31 @@ function collectOwnDeclaredLocals(scopeRootNode, isProgramRoot, helpers) {
       return;
     }
 
-    if (node.name === 'variableDeclaration' || node.name === 'lexicalBinding') {
-      const bindingId = helpers.findFirstNonterminal(node, 'bindingIdentifier')
-        || helpers.findFirstNonterminal(node, 'identifier');
-      const name = bindingId ? helpers.findFirstIdentifierValue(bindingId) : null;
-      if (name) {
-        locals.add(name);
+    if (node.name === 'variableDeclaration' || node.name === 'variableDeclarationNoIn' || node.name === 'lexicalBinding' || node.name === 'forBinding' || node.name === 'forDeclaration' || node.name === 'formalParameter') {
+      let foundAnyBindingId = false;
+      const collectBindingIds = (sub) => {
+        if (!sub || typeof sub !== 'object') return;
+        if (sub.kind === 'nonterminal' && sub.name === 'propertyName') return;
+        if (sub.kind === 'nonterminal' && (sub.name === 'bindingIdentifier' || sub.name === 'identifierReference' || sub.name === 'identifier')) {
+          foundAnyBindingId = true;
+          const bName = helpers.findFirstIdentifierValue(sub);
+          if (bName) locals.add(bName);
+          return;
+        }
+        if (Array.isArray(sub.children)) {
+          for (const c of sub.children) collectBindingIds(c);
+        }
+      };
+      for (const child of (node.children || [])) {
+        if (!child || child.kind !== 'nonterminal' || child.name === 'initializer') continue;
+        collectBindingIds(child);
+      }
+      if (!foundAnyBindingId) {
+        const bindingId = helpers.findFirstNonterminal(node, 'identifier');
+        const name = bindingId ? helpers.findFirstIdentifierValue(bindingId) : null;
+        if (name) {
+          locals.add(name);
+        }
       }
     }
 
@@ -304,11 +366,17 @@ function analyzeClosures(tree, compileContext, helpers) {
   }
 
   // Step 1: Build scope tree for program + all functions/arrows
-  function buildScope(node, parentScope, isProgram, isTopLevelDecl) {
+  let buildScope = null;
+  buildScope = (node, parentScope, isProgram, isTopLevelDecl) => {
     const isClosure = !isProgram && isClosureCandidateNode(node, isTopLevelDecl);
     const params = isProgram ? [] : collectParamNames(node, helpers);
     const bodyNode = isProgram ? node : collectBodyNode(node, helpers);
     const locals = collectOwnDeclaredLocals(bodyNode || node, isProgram, helpers);
+    if (!isProgram) {
+      for (const pLocal of collectDestructuredParamNames(node, helpers)) {
+        locals.add(pLocal);
+      }
+    }
     const directRefs = collectReferencedIdentifiersDirect(bodyNode || node, helpers);
     const mutatedInSubtree = collectMutatedIdentifiersInSubtree(bodyNode || node, helpers);
 
@@ -356,7 +424,8 @@ function analyzeClosures(tree, compileContext, helpers) {
     }
 
     // Discover nested functions/arrows inside bodyNode
-    function discoverNested(curr, isRoot, parentCallExpr, parentVarDeclName) {
+    let discoverNested = null;
+    discoverNested = (curr, isRoot, parentCallExpr, parentVarDeclName) => {
       if (!curr || curr.kind !== 'nonterminal') {
         return;
       }
@@ -392,11 +461,11 @@ function analyzeClosures(tree, compileContext, helpers) {
       for (let i = 0; i < children.length; i += 1) {
         discoverNested(children[i], false, nextCallExpr, nextVarDeclName);
       }
-    }
+    };
 
     discoverNested(bodyNode || node, true, null, null);
     return scope;
-  }
+  };
 
   const rootScope = buildScope(tree, null, true, false);
 

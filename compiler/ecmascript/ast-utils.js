@@ -91,8 +91,8 @@ function findFirstIdentifierValue(node) {
     }
     const tokenValue = String(candidate.value || '').trim();
     if (tokenValue
-      && /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(tokenValue)
-      && /^TOKEN_[A-Za-z_$][A-Za-z0-9_$]*$/.test(String(candidate.token || ''))) {
+      && new RegExp('^[A-Za-z_$][A-Za-z0-9_$]*$').test(tokenValue)
+      && new RegExp('^TOKEN_[A-Za-z_$][A-Za-z0-9_$]*$').test(String(candidate.token || ''))) {
       found = tokenValue;
     }
   });
