@@ -1266,7 +1266,7 @@ function generateCpp(inputPath, tree, hostCalls, compileContext) {
         }
       } else {
         const declMatch = String(stmt).match(new RegExp("^\\s{2}(?:const\\s+)?(int|double|void\\*|const char\\*)\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*=\\s*(.+);$"));
-        if (declMatch && isInternalModuleGlobal(declMatch[2]) && new RegExp(`\\b${declMatch[2]}\\b`).test(fnAndClosureCode)) {
+        if (declMatch && (isInternalModuleGlobal(declMatch[2]) || declMatch[3].startsWith('__require(') || declMatch[2] === 'fs' || declMatch[2] === 'path' || declMatch[2] === 'Parser' || declMatch[2] === 'ParseTreeCollector' || declMatch[2] === 'HostRegistry' || declMatch[2] === 'ast_utils' || declMatch[2] === 'async_ir') && new RegExp(`\\b${declMatch[2]}\\b`).test(fnAndClosureCode)) {
           globalLines.push(`static ${declMatch[1]} ${declMatch[2]} = 0;`);
           if (declMatch[3] === '0' || declMatch[3] === '0.0' || declMatch[3] === '(void*)(0)') {
             promotedSet.add(si);

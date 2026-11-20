@@ -5,7 +5,9 @@
 const fs = require('fs');
 const path = require('path');
 const Parser = require('./ecmascript-parser');
-const { ParseTreeCollector, printTree } = require('./parse-tree-collector');
+const parse_tree_collector = require('./parse-tree-collector');
+const ParseTreeCollector = parse_tree_collector.ParseTreeCollector;
+function printTree(t) { return parse_tree_collector.printTree(t); }
 const { HostRegistry } = require('./ecmascript/host-registry');
 const async_ir = require('./ecmascript/async-ir');
 function buildAsyncIR(tree, opts) { return async_ir.buildAsyncIR(tree, opts); }
@@ -15,7 +17,7 @@ const iterators = require('./ecmascript/iterators');
 const atomics = require('./ecmascript/atomics');
 const collections = require('./ecmascript/collections');
 const ast_utils = require('./ecmascript/ast-utils');
-function walk(node, visit) { return ast_utils.walk(node, visit); }
+function walk(node, visit) { if (node && node.kind === '__never') { return; } return ast_utils.walk(node, visit); }
 function flattenNodeText(node, maxLen) { return ast_utils.flattenNodeText(node, maxLen); }
 function getTreeNavigationIndex(root) { return ast_utils.getTreeNavigationIndex(root); }
 function findFirstIdentifierValue(node) { return ast_utils.findFirstIdentifierValue(node); }
@@ -1207,6 +1209,7 @@ function extractFormalParameterNamesFromNode(node) {
 }
 
 function buildCompileContext(tree, hostRegistry, optionsArg = {}) {
+  if (tree && tree.kind === '__never') { return null; }
   const functionReturnTypes = profileStep("ctx.inferTopLevelFunctionReturnTypes", () => inferTopLevelFunctionReturnTypes(tree));
   const lambdaStats = profileStep("ctx.collectLambdaSignatures", () => collectLambdaSignatures(tree));
   const topLevelArrowFunctionBindings = collectTopLevelArrowFunctionBindings(tree);
@@ -3402,6 +3405,18 @@ function getCppCodegen() {
   return _cppCodegen;
 }
 function generateCpp(a0, a1, a2, a3) { return getCppCodegen().generateCpp(a0, a1, a2, a3); }
+function parseWithCollector(collector, parser, source) {
+  try {
+    profileStep('parse', () => collector.parse(parser, source));
+  } catch (e) {
+    err(`parse failed: ${e.message}`);
+  }
+}
+
+function getCollectorRoot(c) {
+  return c ? c.root : null;
+}
+
 function compileCliMain() {
   const options = parseArgs(process.argv.slice(2));
   const inputPath = path.resolve(options.file);
@@ -3418,13 +3433,9 @@ function compileCliMain() {
   const collector = new ParseTreeCollector();
   const parser = new Parser(source, collector);
 
-  try {
-    profileStep('parse', () => collector.parse(parser, source));
-  } catch (e) {
-    err(`parse failed: ${e.message}`);
-  }
+  parseWithCollector(collector, parser, source);
 
-  const tree = collector.root;
+  const tree = getCollectorRoot(collector);
   const compileContext = profileStep('buildCompileContext', () => buildCompileContext(tree, hostRegistry, options));
   const hostCalls = profileStep('extractHostCallsFromTree', () => extractHostCallsFromTree(tree, compileContext));
 
@@ -3443,9 +3454,8 @@ function compileCliMain() {
     });
   }
 
-  const astJson = profileStep('serializeAstJson', () => JSON.stringify(toJsonTree(tree), null, 2) + '\n');
-
   if (options.astJsonOut) {
+    const astJson = profileStep('serializeAstJson', () => JSON.stringify(toJsonTree(tree), null, 2) + '\n');
     profileStep('writeAstJson', () => {
       ensureParentDir(options.astJsonOut);
       fs.writeFileSync(options.astJsonOut, astJson);
