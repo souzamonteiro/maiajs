@@ -85,7 +85,13 @@ function _inferExprTypeUncached(node, compileContext = null) {
     const branchTypes = children
       .filter((child) => child && child.kind === 'nonterminal' && child.name === 'assignmentExpression')
       .map((child) => inferExprType(child, compileContext));
-    return branchTypes.every((type) => type === 'number' || type === 'bool') ? 'number' : 'any';
+    if (branchTypes.every((type) => type === 'number' || type === 'bool')) {
+      return 'number';
+    }
+    if (branchTypes.some((type) => type === 'string') && branchTypes.every((type) => type === 'string' || type === 'any')) {
+      return 'string';
+    }
+    return 'any';
   }
   if (_ti().INFIX_EXPRESSION_NODES.has(node.name) || node.name === 'unaryExpression' || node.name === 'postfixExpression') {
     if (_ti().INFIX_EXPRESSION_NODES.has(node.name)) {
@@ -160,7 +166,9 @@ function _inferExprTypeUncached(node, compileContext = null) {
     }
     if (Array.isArray(pathSegments) && pathSegments.length === 2
       && !['console', 'Math', 'Object', 'Reflect', 'Promise', 'Atomics', 'Array', 'JSON', 'String', 'Number', 'this'].includes(pathSegments[0])
-      && compileContext && !_ti().isIdentifierBoundAtNode(pathSegments[0], node, compileContext)) {
+      && compileContext && !_ti().isIdentifierBoundAtNode(pathSegments[0], node, compileContext)
+      && !(compileContext.localFunctionNames && compileContext.localFunctionNames.has(pathSegments[0]))
+      && !(compileContext.functionReturnTypes && compileContext.functionReturnTypes.has(pathSegments[0]))) {
       return 'number';
     }
     if (directPropertyName === 'includes' || directPropertyName === 'has' || directPropertyName === 'test') {
@@ -175,10 +183,11 @@ function _inferExprTypeUncached(node, compileContext = null) {
       }
       return 'any';
     }
-    if (directPropertyName === 'indexOf' || directPropertyName === 'lastIndexOf' || directPropertyName === 'findIndex') {
+    if (directPropertyName === 'indexOf' || directPropertyName === 'lastIndexOf' || directPropertyName === 'findIndex' || directPropertyName === 'charCodeAt') {
       return 'number';
     }
-    if (Array.isArray(pathSegments) && pathSegments.length === 1 && compileContext) {
+    const hasChainedDot = (node.children || []).some((c) => c && c.kind === 'terminal' && c.value === '.');
+    if (!directPropertyName && !hasChainedDot && Array.isArray(pathSegments) && pathSegments.length === 1 && compileContext) {
       const calleeName = pathSegments[0];
       const returnTypeCpp = compileContext.functionReturnTypes && compileContext.functionReturnTypes.get(calleeName);
       if (returnTypeCpp === 'const char*') { return 'string'; }
@@ -210,7 +219,14 @@ function _inferExprTypeUncached(node, compileContext = null) {
       if (prototypeReturnType === 'const char*') { return 'string'; }
       if (prototypeReturnType === 'double' || prototypeReturnType === 'int') { return 'number'; }
       if (prototypeReturnType === 'void*') { return 'object'; }
-      return 'number';
+      return instanceType ? 'number' : 'any';
+    }
+    return 'any';
+  }
+  if (node.name === 'newExpression' || node.name === 'memberExpression') {
+    const hasNewToken = (node.children || []).some((c) => c && c.kind === 'terminal' && c.value === 'new');
+    if (hasNewToken) {
+      return 'object';
     }
   }
   if (node.name === 'memberExpression') {

@@ -358,8 +358,12 @@ function lowerConsoleLogArgumentExpression(expressionNode, compileContext) {
       const knownLocalType = compileContext && compileContext.localVariables
         ? compileContext.localVariables.get(identifierValue)
         : null;
+      const isPolyVar = Boolean(compileContext && compileContext.polymorphicIntVars && compileContext.polymorphicIntVars.has(identifierValue));
       if (useRuntimeCstr && knownLocalType !== 'const char*') {
         compileContext.consoleConcatHelperUsed = true;
+        if (isPolyVar || knownLocalType === 'void*' || knownLocalType === 'const void*') {
+          return `__maia_console_to_cstr_ptr((void*)(${loweredId}))`;
+        }
         return `__maia_console_to_cstr_number((double)(${loweredId}))`;
       }
       return loweredId;

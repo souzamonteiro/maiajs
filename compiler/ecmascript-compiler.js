@@ -8,7 +8,7 @@ const Parser = require('./ecmascript-parser');
 const parse_tree_collector = require('./parse-tree-collector');
 const ParseTreeCollector = parse_tree_collector.ParseTreeCollector;
 function printTree(t) { return parse_tree_collector.printTree(t); }
-const { HostRegistry } = require('./ecmascript/host-registry');
+const { createHostRegistry } = require('./ecmascript/host-registry');
 const async_ir = require('./ecmascript/async-ir');
 function buildAsyncIR(tree, opts) { return async_ir.buildAsyncIR(tree, opts); }
 const closures = require('./ecmascript/closures');
@@ -766,9 +766,21 @@ function collectVisibleVariableBindingsAtNode(targetNode, compileContext) {
       : extractStatementsFromScopeContainer(scopeContainer);
 
     if (scopeContainer !== compileContext.tree) {
-      const parent = path[path.indexOf(scopeContainer) - 1] || null;
+      const scopeIdx = path.indexOf(scopeContainer);
+      let parent = scopeIdx > 0 ? path[scopeIdx - 1] : null;
+      if (parent && parent.kind === 'nonterminal' && (parent.name === 'conciseBody' || parent.name === 'arrowFunctionBody')) {
+        parent = scopeIdx > 1 ? path[scopeIdx - 2] : null;
+      }
       if (parent && parent.kind === 'nonterminal') {
         for (const parameterName of extractFormalParameterNamesFromNode(parent)) {
+          bindings.set(parameterName, { kind: 'parameter' });
+        }
+      }
+    }
+    for (const ancestor of path) {
+      if (ancestor && ancestor.kind === 'nonterminal'
+        && (ancestor.name === 'arrowFunction' || ancestor.name === 'asyncArrowFunction')) {
+        for (const parameterName of extractFormalParameterNamesFromNode(ancestor)) {
           bindings.set(parameterName, { kind: 'parameter' });
         }
       }
@@ -1180,6 +1192,26 @@ function findBoundVariableInitializerExpressionAtNode(name, node, compileContext
         }
       }
     }
+    if (scopeContainer !== compileContext.tree
+      && (scopeContainer.name === 'functionBody' || scopeContainer.name === 'asyncFunctionBody')) {
+      const scopeIdx = path.indexOf(scopeContainer);
+      let callable = scopeIdx > 0 ? path[scopeIdx - 1] : null;
+      if (callable && callable.kind === 'nonterminal' && (callable.name === 'conciseBody' || callable.name === 'arrowFunctionBody')) {
+        callable = scopeIdx > 1 ? path[scopeIdx - 2] : null;
+      }
+      if (callable && extractFormalParameterNamesFromNode(callable).includes(name)) {
+        return finish(null);
+      }
+    }
+    if (i === 1) {
+      for (const ancestor of path) {
+        if (ancestor && ancestor.kind === 'nonterminal'
+          && (ancestor.name === 'arrowFunction' || ancestor.name === 'asyncArrowFunction')
+          && extractFormalParameterNamesFromNode(ancestor).includes(name)) {
+          return finish(null);
+        }
+      }
+    }
   }
 
   return finish(null);
@@ -1211,9 +1243,22 @@ function extractFormalParameterNamesFromNode(node) {
     return [];
   }
 
-  const formalParameterList = (node.children || []).find(
+  let formalParameterList = (node.children || []).find(
     (child) => child && child.kind === 'nonterminal' && child.name === 'formalParameterList'
   );
+  if (!formalParameterList && (node.name === 'arrowFunction' || node.name === 'asyncArrowFunction')) {
+    const arrowParams = (node.children || []).find(
+      (child) => child && child.kind === 'nonterminal' && (child.name === 'arrowFunctionParameters' || child.name === 'arrowParameters')
+    );
+    if (arrowParams) {
+      formalParameterList = findFirstNonterminal(arrowParams, 'formalParameterList');
+      if (!formalParameterList) {
+        const singleBinding = findFirstNonterminal(arrowParams, 'bindingIdentifier');
+        const singleName = singleBinding ? findFirstIdentifierValue(singleBinding) : null;
+        return singleName ? [singleName] : [];
+      }
+    }
+  }
   if (!formalParameterList) {
     return [];
   }
@@ -1233,6 +1278,7 @@ function extractFormalParameterNamesFromNode(node) {
 
 function buildCompileContext(tree, hostRegistry, optionsArg = {}) {
   if (tree && tree.kind === '__never') { return null; }
+  if (!hostRegistry) { hostRegistry = createHostRegistry(); }
   const functionReturnTypes = profileStep("ctx.inferTopLevelFunctionReturnTypes", () => inferTopLevelFunctionReturnTypes(tree));
   const lambdaStats = profileStep("ctx.collectLambdaSignatures", () => collectLambdaSignatures(tree));
   const topLevelArrowFunctionBindings = collectTopLevelArrowFunctionBindings(tree);
@@ -1386,27 +1432,28 @@ function buildLocalFunctionCallArgs(functionName, args, argExprs, compileContext
   }
 
   const actualArgs = [];
-  if (args && args.trim()) {
+  const argsStr = String(args || '');
+  if (argsStr && argsStr.trim()) {
     let depth = 0;
-    let inQuote = null;
+    let inQuoteCode = 0;
     let start = 0;
-    for (let i = 0; i < args.length; i += 1) {
-      const ch = args[i];
-      if (inQuote) {
-        if (ch === '\\') { i += 1; continue; }
-        if (ch === inQuote) { inQuote = null; }
+    for (let i = 0; i < argsStr.length; i += 1) {
+      const code = argsStr.charCodeAt(i);
+      if (inQuoteCode) {
+        if (code === 92) { i += 1; continue; }
+        if (code === inQuoteCode) { inQuoteCode = 0; }
         continue;
       }
-      if (ch === '"' || ch === '\'') { inQuote = ch; continue; }
-      if (ch === '(' || ch === '[' || ch === '{') { depth += 1; continue; }
-      if (ch === ')' || ch === ']' || ch === '}') { depth -= 1; continue; }
-      if (ch === ',' && depth === 0) {
-        const part = args.slice(start, i).trim();
+      if (code === 34 || code === 39) { inQuoteCode = code; continue; }
+      if (code === 40 || code === 91 || code === 123) { depth += 1; continue; }
+      if (code === 41 || code === 93 || code === 125) { depth -= 1; continue; }
+      if (code === 44 && depth === 0) {
+        const part = argsStr.slice(start, i).trim();
         if (part) { actualArgs.push(part); }
         start = i + 1;
       }
     }
-    const tail = args.slice(start).trim();
+    const tail = argsStr.slice(start).trim();
     if (tail) { actualArgs.push(tail); }
   }
   const targetArity = functionArgumentsInfo.usesArguments
@@ -2103,7 +2150,10 @@ function getCppReservedKeywords() {
   return _cppReservedKeywords;
 }
 function sanitizeCppIdentifier(name) {
-  return getCppReservedKeywords().has(name) ? `__maia_kw_${name}` : name;
+  if (getCppReservedKeywords().has(name)) {
+    return `__maia_kw_${name}`;
+  }
+  return String(name);
 }
 
 function buildCppParamsFromFunctionNode(functionNode, functionName = null, compileContext = null) {
@@ -3459,7 +3509,7 @@ function compileCliMain() {
   if (source.startsWith('#!')) {
     source = '//' + source.slice(2);
   }
-  const hostRegistry = new HostRegistry();
+  const hostRegistry = createHostRegistry();
   const collector = new ParseTreeCollector();
   const parser = new Parser(source, collector);
 

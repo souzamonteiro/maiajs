@@ -854,6 +854,26 @@ function lowerCallExpressionValue(node, compileContext) {
         if (!compileContext.externHosts) compileContext.externHosts = new Set();
       }
       loweredCall = `__JSON__stringify((void*)(${a0}), (void*)(${a1}), (void*)(0))`;
+    } else if (fullPath === 'Number.isInteger' && argExprs.length >= 1) {
+      const a0 = _cl().lowerExpressionValue(argExprs[0], compileContext) || '0';
+      const t = _cl().inferExprType(argExprs[0], compileContext);
+      const numExpr = (t === 'number' || t === 'bool') ? `(double)(${a0})` : `(double)(long)(${a0})`;
+      loweredCall = `((double)(long)(${numExpr}) == (double)(${numExpr}))`;
+    } else if (fullPath === 'Number.isFinite' && argExprs.length >= 1) {
+      const a0 = _cl().lowerExpressionValue(argExprs[0], compileContext) || '0';
+      const t = _cl().inferExprType(argExprs[0], compileContext);
+      const numExpr = (t === 'number' || t === 'bool') ? `(double)(${a0})` : `(double)(long)(${a0})`;
+      loweredCall = `(((${numExpr}) - (${numExpr})) == 0.0)`;
+    } else if (fullPath === 'Number.isNaN' && argExprs.length >= 1) {
+      const a0 = _cl().lowerExpressionValue(argExprs[0], compileContext) || '0';
+      const t = _cl().inferExprType(argExprs[0], compileContext);
+      const numExpr = (t === 'number' || t === 'bool') ? `(double)(${a0})` : `(double)(long)(${a0})`;
+      loweredCall = `((${numExpr}) != (${numExpr}))`;
+    } else if (fullPath === 'Math.trunc' && argExprs.length >= 1) {
+      const a0 = _cl().lowerExpressionValue(argExprs[0], compileContext) || '0';
+      const t = _cl().inferExprType(argExprs[0], compileContext);
+      const numExpr = (t === 'number' || t === 'bool') ? `(double)(${a0})` : `(double)(long)(${a0})`;
+      loweredCall = `((int)(${numExpr}))`;
     }
   }
 
@@ -1090,16 +1110,34 @@ function lowerCallExpressionValue(node, compileContext) {
       const arrExpr = _cl().lowerExpressionValue(baseExpressionNode, compileContext);
       if (arrExpr !== null) {
         if (compileContext) compileContext.runtimeFallbackHelpersUsed = true;
-        if (argExprs.length === 1) {
-          const valExpr = _cl().lowerExpressionValue(argExprs[0], compileContext);
-          loweredCall = `__maia_array_push((void*)(${arrExpr}), (long)(${valExpr !== null ? valExpr : '0'}))`;
-        } else {
-          const pushes = argExprs.map((a) => {
-            const v = _cl().lowerExpressionValue(a, compileContext);
-            return `__maia_array_push((void*)(${arrExpr}), (long)(${v !== null ? v : '0'}))`;
-          });
-          loweredCall = `(${pushes.join(', ')})`;
+        const spreadFlags = [];
+        if (argListNode && Array.isArray(argListNode.children)) {
+          let pendingSpread = false;
+          for (const ch of argListNode.children) {
+            if (!ch) continue;
+            if (ch.kind === 'terminal' && ch.value === '...') {
+              pendingSpread = true;
+              continue;
+            }
+            if (ch.kind === 'nonterminal' && ch.name === 'assignmentExpression') {
+              spreadFlags.push(pendingSpread);
+              pendingSpread = false;
+            } else if (ch.kind === 'nonterminal' && ch.name === 'argumentItem') {
+              const hasDots = (ch.children || []).some((sub) => sub && sub.kind === 'terminal' && sub.value === '...');
+              spreadFlags.push(pendingSpread || hasDots);
+              pendingSpread = false;
+            }
+          }
         }
+        const pushes = argExprs.map((a, idx) => {
+          const v = _cl().lowerExpressionValue(a, compileContext);
+          const safeV = v !== null ? v : '0';
+          if (spreadFlags[idx]) {
+            return `__maia_array_push_spread((void*)(${arrExpr}), (void*)(${safeV}))`;
+          }
+          return `__maia_array_push((void*)(${arrExpr}), (long)(${safeV}))`;
+        });
+        loweredCall = pushes.length === 1 ? pushes[0] : `(${pushes.join(', ')})`;
       }
     }
   }
@@ -1123,6 +1161,68 @@ function lowerCallExpressionValue(node, compileContext) {
       const collExpr = _cl().lowerExpressionValue(baseExpressionNode, compileContext);
       if (collExpr !== null) {
         loweredCall = `__maia_collection_${directPropertyName}((void*)(${collExpr}))`;
+      }
+    }
+  }
+
+  if (!loweredCall && baseExpressionNode && directPropertyName
+    && ['get', 'set', 'has', 'add', 'delete'].includes(directPropertyName)
+    && compileContext && compileContext.collectionsPlan && compileContext.collectionsPlan.enabled) {
+    const baseHead = Array.isArray(pathSegments) && pathSegments.length > 0 ? pathSegments[0] : null;
+    if (!['Promise', 'Object', 'Reflect', 'Math', 'JSON', 'console', 'Atomics'].includes(baseHead)) {
+      const collExpr = _cl().lowerExpressionValue(baseExpressionNode, compileContext);
+      if (collExpr !== null) {
+        const a0 = argExprs.length >= 1 ? (_cl().lowerExpressionValue(argExprs[0], compileContext) || '0') : '0';
+        const a1 = argExprs.length >= 2 ? (_cl().lowerExpressionValue(argExprs[1], compileContext) || '0') : '0';
+        if (directPropertyName === 'get' && argExprs.length >= 1) {
+          loweredCall = `__maia_map_get((void*)(${collExpr}), (long)(${a0}))`;
+        } else if (directPropertyName === 'set' && argExprs.length >= 2) {
+          loweredCall = `__maia_map_set((void*)(${collExpr}), (long)(${a0}), (long)(${a1}))`;
+        } else if (directPropertyName === 'has' && argExprs.length >= 1) {
+          loweredCall = `__maia_collection_has((void*)(${collExpr}), (long)(${a0}))`;
+        } else if (directPropertyName === 'add' && argExprs.length >= 1) {
+          loweredCall = `__maia_set_add((void*)(${collExpr}), (long)(${a0}))`;
+        } else if (directPropertyName === 'delete' && argExprs.length >= 1) {
+          loweredCall = `__maia_collection_delete((void*)(${collExpr}), (long)(${a0}))`;
+        }
+      }
+    }
+  }
+
+  if (!loweredCall && baseExpressionNode && directPropertyName
+    && ['startsWith', 'endsWith', 'includes', 'concat', 'splice', 'charCodeAt', 'slice', 'substring'].includes(directPropertyName)) {
+    const baseHead = Array.isArray(pathSegments) && pathSegments.length > 0 ? pathSegments[0] : null;
+    if (!['Promise', 'Object', 'Reflect', 'Math', 'JSON', 'console', 'Atomics'].includes(baseHead)) {
+      const baseType = (directPropertyName === 'slice' || directPropertyName === 'substring')
+        ? _cl().inferExprType(baseExpressionNode, compileContext)
+        : null;
+      const allowStrSlice = (directPropertyName === 'substring')
+        || (directPropertyName === 'slice' && baseType === 'string');
+      if ((directPropertyName !== 'slice' && directPropertyName !== 'substring') || allowStrSlice) {
+        const recvExpr = _cl().lowerExpressionValue(baseExpressionNode, compileContext);
+        if (recvExpr !== null) {
+          if (compileContext) compileContext.runtimeFallbackHelpersUsed = true;
+          const a0 = argExprs.length >= 1 ? (_cl().lowerExpressionValue(argExprs[0], compileContext) || '0') : '0';
+          const a1 = argExprs.length >= 2 ? (_cl().lowerExpressionValue(argExprs[1], compileContext) || '0') : '0';
+          if (directPropertyName === 'startsWith' && argExprs.length >= 1) {
+            loweredCall = `__maia_str_startsWith((const char*)(${recvExpr}), (const char*)(${a0}))`;
+          } else if (directPropertyName === 'endsWith' && argExprs.length >= 1) {
+            loweredCall = `__maia_str_endsWith((const char*)(${recvExpr}), (const char*)(${a0}))`;
+          } else if (directPropertyName === 'includes' && argExprs.length >= 1) {
+            loweredCall = `__maia_dyn_includes((void*)(${recvExpr}), (long)(${a0}))`;
+          } else if (directPropertyName === 'concat' && argExprs.length >= 1) {
+            loweredCall = `__maia_array_concat((void*)(${recvExpr}), (void*)(${a0}))`;
+          } else if (directPropertyName === 'splice' && argExprs.length >= 1 && argExprs.length <= 2) {
+            loweredCall = `__maia_array_splice((void*)(${recvExpr}), (int)(${a0}), ${argExprs.length >= 2 ? 1 : 0}, (int)(${a1}))`;
+          } else if (directPropertyName === 'charCodeAt' && argExprs.length >= 1) {
+            loweredCall = `__maia_str_charCodeAt((const char*)(${recvExpr}), (int)(${a0}))`;
+          } else if (allowStrSlice) {
+            if (compileContext) compileContext.strSliceUsed = true;
+            const hasEnd = argExprs.length >= 2 ? 1 : 0;
+            const endExpr = argExprs.length >= 2 ? a1 : '-1';
+            loweredCall = `__maia_str_slice((const char*)(${recvExpr}), (int)(${a0}), (int)(${endExpr}), ${hasEnd})`;
+          }
+        }
       }
     }
   }
@@ -1231,20 +1331,63 @@ function lowerCallExpressionValue(node, compileContext) {
     const singleCalleeName = Array.isArray(pathSegments) && pathSegments.length === 1
       ? pathSegments[0]
       : null;
-    const isKnownClosureVarCallee = Boolean(
-      singleCalleeName
-      && !(compileContext.localFunctionNames && compileContext.localFunctionNames.has(singleCalleeName))
+    if (singleCalleeName
+      && compileContext.currentClosureSelf
+      && compileContext.currentClosureSelf.name === singleCalleeName
+      && !(compileContext.localVariables && compileContext.localVariables.has(singleCalleeName))) {
+      const self = compileContext.currentClosureSelf;
+      const selfArgs = [];
+      for (let i = 0; i < self.paramCount; i += 1) {
+        const argVal = i < argExprs.length ? (_cl().lowerExpressionValue(argExprs[i], compileContext) || '0') : '0';
+        selfArgs.push(`(int)(${argVal})`);
+      }
+      const envArg = self.hasEnv ? '__maia_env' : '0';
+      loweredCall = `__maia_closure_impl_${self.fnId}(${[envArg, ...selfArgs].join(', ')})`;
+    }
+    const rootSegmentName = Array.isArray(pathSegments) && pathSegments.length >= 1
+      ? pathSegments[0]
+      : null;
+    const rootLocalCppType = rootSegmentName && compileContext.localVariables
+      ? compileContext.localVariables.get(rootSegmentName)
+      : null;
+    const isDynamicVarRoot = Boolean(
+      rootSegmentName
+      && !(compileContext.localFunctionNames && compileContext.localFunctionNames.has(rootSegmentName))
       && (
-        (compileContext.localVariables && compileContext.localVariables.has(singleCalleeName))
-        || (compileContext.topLevelBindingNames && compileContext.topLevelBindingNames.has(singleCalleeName))
-        || (compileContext.inlineIdentifierExpressions && compileContext.inlineIdentifierExpressions.has(singleCalleeName))
-        || (compileContext.activeBoxedVars && compileContext.activeBoxedVars.has(singleCalleeName))
+        (compileContext.localVariables && compileContext.localVariables.has(rootSegmentName)
+          && (!rootLocalCppType || rootLocalCppType === 'void*' || rootLocalCppType === 'const void*' || rootLocalCppType === 'int'))
+        || (compileContext.topLevelBindingNames && compileContext.topLevelBindingNames.has(rootSegmentName))
+        || (compileContext.inlineIdentifierExpressions && compileContext.inlineIdentifierExpressions.has(rootSegmentName))
+        || (compileContext.activeBoxedVars && compileContext.activeBoxedVars.has(rootSegmentName))
       )
     );
-    const hostSymbol = isKnownClosureVarCallee
+    const isKnownClosureVarCallee = Boolean(
+      (singleCalleeName
+        && !(compileContext.localFunctionNames && compileContext.localFunctionNames.has(singleCalleeName))
+        && (
+          (compileContext.localVariables && compileContext.localVariables.has(singleCalleeName))
+          || (compileContext.topLevelBindingNames && compileContext.topLevelBindingNames.has(singleCalleeName))
+          || (compileContext.inlineIdentifierExpressions && compileContext.inlineIdentifierExpressions.has(singleCalleeName))
+          || (compileContext.activeBoxedVars && compileContext.activeBoxedVars.has(singleCalleeName))
+        ))
+      || (Array.isArray(pathSegments) && pathSegments.length >= 2 && isDynamicVarRoot)
+    );
+    if (!loweredCall && directPropertyName === 'trim' && argExprs.length === 0 && baseExpressionNode) {
+      const loweredBase = _cl().lowerExpressionValue(baseExpressionNode, compileContext);
+      if (loweredBase !== null) {
+        if (compileContext) {
+          if (!compileContext.chainedJsRuntimeMethodsUsed) compileContext.chainedJsRuntimeMethodsUsed = new Map();
+          if (!compileContext.chainedJsRuntimeMethodsUsed.has('trim')) {
+            compileContext.chainedJsRuntimeMethodsUsed.set('trim', 0);
+          }
+        }
+        loweredCall = `__maia_js_trim((void*)(${loweredBase}))`;
+      }
+    }
+    const hostSymbol = loweredCall
       ? null
-      : compileContext.hostRegistry.resolvePath(pathSegments);
-    if (!hostSymbol) {
+      : (isKnownClosureVarCallee ? null : compileContext.hostRegistry.resolvePath(pathSegments));
+    if (!loweredCall && !hostSymbol) {
       const isSimpleIdentifier = Array.isArray(pathSegments)
         && pathSegments.length === 1
         && !compileContext.localFunctionNames.has(pathSegments[0]);
@@ -1253,7 +1396,7 @@ function lowerCallExpressionValue(node, compileContext) {
         if (calleeExpr) {
           loweredCall = buildClosureCall(calleeExpr);
         }
-      } else if (!pathSegments || pathSegments.length === 0) {
+      } else if (!pathSegments || pathSegments.length === 0 || isKnownClosureVarCallee) {
         const calleeExpr = _cl().lowerExpressionValue(memberExprNode, compileContext);
         if (calleeExpr && calleeExpr !== 'nullptr') {
           loweredCall = buildClosureCall(calleeExpr);
@@ -1312,9 +1455,15 @@ function lowerCallExpressionValue(node, compileContext) {
   // JS-runtime methods (Promise.then, Array.filter, etc.) have no C++98 equivalent
   // and must not be emitted as chained member calls. When encountered, truncate the
   // chain at that point — the statement retains the side-effects of the base call.
-  const firstArgsIndex = children.indexOf(argsNode);
+  let firstArgsIndex = -1;
+  for (let ci = 0; ci < children.length; ci += 1) {
+    if (children[ci] === argsNode) {
+      firstArgsIndex = ci;
+      break;
+    }
+  }
   let chainTruncated = false;
-  for (let i = firstArgsIndex + 1; i < children.length; i += 1) {
+  for (let i = (firstArgsIndex >= 0 ? firstArgsIndex + 1 : children.length); i < children.length; i += 1) {
     if (chainTruncated) { break; }
     const child = children[i];
     if (!child) {
@@ -1528,6 +1677,34 @@ function lowerCallExpressionValue(node, compileContext) {
       if (_cl().JS_RUNTIME_METHODS.has(propertyName) && propertyName !== 'then' && propertyName !== 'catch' && propertyName !== 'finally' && nextChainChild && nextChainChild.kind === 'nonterminal' && nextChainChild.name === 'arguments') {
         const chainArgList = (nextChainChild.children || []).find((c) => c && c.kind === 'nonterminal' && c.name === 'argumentList') || null;
         const chainArgExprs = chainArgList ? _cl().collectArgumentExpressions(chainArgList) : [];
+        if (propertyName === 'includes' && chainArgExprs.length >= 1) {
+          if (compileContext) compileContext.runtimeFallbackHelpersUsed = true;
+          const a0 = _cl().lowerExpressionValue(chainArgExprs[0], compileContext) || '0';
+          loweredCall = `__maia_dyn_includes((void*)(${loweredCall}), (long)(${a0}))`;
+          i += 2;
+          continue;
+        }
+        if ((propertyName === 'startsWith' || propertyName === 'endsWith') && chainArgExprs.length >= 1) {
+          if (compileContext) compileContext.runtimeFallbackHelpersUsed = true;
+          const a0 = _cl().lowerExpressionValue(chainArgExprs[0], compileContext) || '0';
+          loweredCall = `__maia_str_${propertyName}((const char*)(${loweredCall}), (const char*)(${a0}))`;
+          i += 2;
+          continue;
+        }
+        if (compileContext && compileContext.collectionsPlan && compileContext.collectionsPlan.enabled) {
+          if (propertyName === 'has' && chainArgExprs.length >= 1) {
+            const a0 = _cl().lowerExpressionValue(chainArgExprs[0], compileContext) || '0';
+            loweredCall = `__maia_collection_has((void*)(${loweredCall}), (long)(${a0}))`;
+            i += 2;
+            continue;
+          }
+          if (propertyName === 'get' && chainArgExprs.length >= 1) {
+            const a0 = _cl().lowerExpressionValue(chainArgExprs[0], compileContext) || '0';
+            loweredCall = `__maia_map_get((void*)(${loweredCall}), (long)(${a0}))`;
+            i += 2;
+            continue;
+          }
+        }
         const loweredArgs = chainArgExprs.map((e) => `(long)(${_cl().lowerExpressionValue(e, compileContext) || '0'})`);
         if (compileContext) {
           if (!compileContext.chainedJsRuntimeMethodsUsed) compileContext.chainedJsRuntimeMethodsUsed = new Map();

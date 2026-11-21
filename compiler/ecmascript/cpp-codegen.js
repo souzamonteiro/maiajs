@@ -1056,14 +1056,20 @@ function emitConsoleConcatHelpersCpp(tree, compileContext) {
     '  const char* safe_right_text = right_text;',
     '  if (!safe_left_text) { safe_left_text = ""; }',
     '  if (!safe_right_text) { safe_right_text = ""; }',
-    '  char* buffer = __maia_console_next_buffer();',
+    '  int left_len = 0;',
+    '  while (safe_left_text[left_len]) { left_len += 1; }',
+    '  int right_len = 0;',
+    '  while (safe_right_text[right_len]) { right_len += 1; }',
+    '  char* buffer = new char[left_len + right_len + 1];',
     '  int write_index = 0;',
-    '  while (safe_left_text[write_index] && write_index < 255) {',
-    '    buffer[write_index] = safe_left_text[write_index];',
+    '  int left_index = 0;',
+    '  while (left_index < left_len) {',
+    '    buffer[write_index] = safe_left_text[left_index];',
     '    write_index += 1;',
+    '    left_index += 1;',
     '  }',
     '  int right_index = 0;',
-    '  while (safe_right_text[right_index] && write_index < 255) {',
+    '  while (right_index < right_len) {',
     '    buffer[write_index] = safe_right_text[right_index];',
     '    write_index += 1;',
     '    right_index += 1;',
@@ -1236,7 +1242,7 @@ function generateCpp(inputPath, tree, hostCalls, compileContext) {
     const globalLines = [];
     const promotedSet = new Set();
     const bodyReplacements = new Map();
-    const fnAndClosureCode = `${closureImpls}\n${functionDefs}`;
+    const fnAndClosureCode = `${classDefs}\n${closureImpls}\n${functionDefs}`;
     const isInternalModuleGlobal = (name) => name.startsWith('_') || new RegExp("^[A-Z][A-Z0-9_]+$").test(name) || name === 'closures' || name === 'promises' || name === 'iterators' || name === 'atomics' || name === 'collections';
     for (let si = 0; si < statements.length; si += 1) {
       const stmt = statements[si];

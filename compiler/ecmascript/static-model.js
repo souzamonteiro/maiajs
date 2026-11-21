@@ -599,7 +599,7 @@ function lowerStaticModelToExpression(model) {
     return null;
   }
   if (model.kind === 'number') {
-    return String(model.value);
+    return String(Number(model.value));
   }
   if (model.kind === 'bool') {
     return model.value ? '1' : '0';
@@ -642,7 +642,7 @@ function staticModelToJsString(model) {
     return model.value;
   }
   if (model.kind === 'number') {
-    return String(model.value);
+    return String(Number(model.value));
   }
   if (model.kind === 'bool') {
     return model.value ? 'true' : 'false';

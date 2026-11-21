@@ -20,9 +20,18 @@ function emitClosureImplementationsCpp(compileContext) {
     const prevBoxedVars = compileContext.activeBoxedVars || null;
     const prevLocalVariables = compileContext.localVariables;
     const prevInlineIdentifierExpressions = compileContext.inlineIdentifierExpressions;
+    const prevClosureSelf = compileContext.currentClosureSelf || null;
+    const prevPolymorphicIntVars = compileContext.polymorphicIntVars || null;
     compileContext.activeBoxedVars = c.boxedVars || new Set();
     compileContext.localVariables = new Map();
     compileContext.inlineIdentifierExpressions = new Map();
+    compileContext.polymorphicIntVars = new Set();
+    compileContext.currentClosureSelf = c.selfName ? {
+      name: c.selfName,
+      fnId: c.fnId,
+      paramCount: c.params.length,
+      hasEnv: Array.isArray(c.captures) && c.captures.length > 0
+    } : null;
 
     const bodyLines = [];
     if (Array.isArray(c.captures) && c.captures.length > 0) {
@@ -37,6 +46,7 @@ function emitClosureImplementationsCpp(compileContext) {
           compileContext.inlineIdentifierExpressions.set(cap.name, `__cap_${cap.name}`);
         }
         compileContext.localVariables.set(cap.name, 'int');
+        compileContext.polymorphicIntVars.add(cap.name);
       }
     }
 
@@ -47,6 +57,7 @@ function emitClosureImplementationsCpp(compileContext) {
         compileContext.inlineIdentifierExpressions.set(paramName, `__cell_${paramName}[0]`);
       }
       compileContext.localVariables.set(paramName, 'int');
+      compileContext.polymorphicIntVars.add(paramName);
     }
 
     if (typeof _ce().extractFormalParameterDestructurings === 'function') {
@@ -96,6 +107,8 @@ function emitClosureImplementationsCpp(compileContext) {
     compileContext.activeBoxedVars = prevBoxedVars;
     compileContext.localVariables = prevLocalVariables;
     compileContext.inlineIdentifierExpressions = prevInlineIdentifierExpressions;
+    compileContext.currentClosureSelf = prevClosureSelf;
+    compileContext.polymorphicIntVars = prevPolymorphicIntVars;
 
     impls.push(
       `static ${retType} __maia_closure_impl_${c.fnId}(${paramDecls.join(', ')}) {\n`

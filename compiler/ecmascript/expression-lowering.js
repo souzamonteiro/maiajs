@@ -318,6 +318,19 @@ function lowerAssignmentExpressionValue(node, compileContext) {
     }
 
     const rhsValue = rhs === 'null' ? 'nullptr' : rhs;
+    if (operatorValue === '+=') {
+      const lhsType = compileContext && compileContext.localVariables ? compileContext.localVariables.get(lhs) : null;
+      const trimmedRhs = String(rhsValue || '').trim();
+      const rhsIsString = /^"/.test(trimmedRhs)
+        || /^(?:__maia_console_concat|__maia_console_to_cstr|__maia_array_join|__maia_str_|__maiaregex__replace)/.test(trimmedRhs);
+      if (lhsType === 'const char*' || rhsIsString) {
+        if (compileContext) {
+          compileContext.consoleLogHelpersUsed = true;
+          compileContext.templateLiteralHelpersUsed = true;
+        }
+        return `${lhs} = __maia_console_concat2(__maia_console_to_cstr_string((const char*)(${lhs})), __maia_console_to_cstr_string((const char*)(${rhsValue})))`;
+      }
+    }
     if (operatorValue === '%=') {
       return `${lhs} = (double)((int)(${lhs}) % (int)(${rhsValue}))`;
     }
@@ -1819,6 +1832,30 @@ function lowerExpressionValue(node, compileContext) {
     return lowerExpressionValue(ntc[0], compileContext);
   }
   if (node.name === 'templateLiteral') {
+    const decodeJsTemplateLiteralChunk = (rawText) => {
+      if (!rawText || !rawText.includes('\\')) return rawText;
+      let out = '';
+      for (let idx = 0; idx < rawText.length; idx += 1) {
+        const ch = rawText[idx];
+        if (ch !== '\\' || idx + 1 >= rawText.length) {
+          out += ch;
+          continue;
+        }
+        idx += 1;
+        const esc = rawText[idx];
+        if (esc === 'n') out += '\n';
+        else if (esc === 'r') out += '\r';
+        else if (esc === 't') out += '\t';
+        else if (esc === 'b') out += '\b';
+        else if (esc === 'f') out += '\f';
+        else if (esc === 'v') out += '\v';
+        else if (esc === '0') out += '\0';
+        else if (esc === '\n') { /* line continuation */ }
+        else if (esc === '\r') { if (rawText[idx + 1] === '\n') idx += 1; }
+        else out += esc;
+      }
+      return out;
+    };
     const parts = [];
     const collectTemplateParts = (n) => {
       if (!n) return;
@@ -1831,7 +1868,10 @@ function lowerExpressionValue(node, compileContext) {
         else if (tok === 'TemplateMiddle') text = val.slice(1, -2);
         else if (tok === 'TemplateTail') text = val.slice(1, -1);
         if (text !== null && text.length > 0) {
-          parts.push(_el().staticStringLiteralCpp(text));
+          const decoded = decodeJsTemplateLiteralChunk(text);
+          if (decoded.length > 0) {
+            parts.push(_el().staticStringLiteralCpp(decoded));
+          }
         }
         return;
       }
@@ -1845,9 +1885,10 @@ function lowerExpressionValue(node, compileContext) {
           const exprType = _el().inferExprType(n, compileContext);
           const isTernaryStr = /\?\s*\(\s*"(?:[^"\\]|\\.)*"\s*\)\s*:\s*\(\s*"(?:[^"\\]|\\.)*"\s*\)\s*\)$/.test(trimmedLowered);
           const isStr = localType === 'const char*' || isTernaryStr || new RegExp("^\"(?:[^\"\\\\]|\\\\.)*\"$").test(trimmedLowered) || exprType === 'string' || /^__(?:maia_console_concat|maia_str_chain_|maiaregex__replace|maia_array_join|maia_str_slice|JSON__stringify|String)/.test(trimmedLowered);
+          const isPolyVar = Boolean(compileContext && compileContext.polymorphicIntVars && compileContext.polymorphicIntVars.has(trimmedLowered));
           if (isStr) {
             parts.push(lowered);
-          } else if (localType === 'void*' || localType === 'const void*' || exprType === 'object' || exprType === 'array' || /^__(?:maia_closure_call_|maia_runtime_value_get_)/.test(trimmedLowered)) {
+          } else if (isPolyVar || localType === 'void*' || localType === 'const void*' || exprType === 'object' || exprType === 'array' || exprType === 'any' || /^__(?:maia_closure_call_|maia_runtime_value_get_)/.test(trimmedLowered)) {
             if (compileContext) compileContext.consoleConcatHelperUsed = true;
             parts.push(`__maia_console_to_cstr_ptr((void*)(${lowered}))`);
           } else {

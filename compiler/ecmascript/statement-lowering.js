@@ -576,9 +576,7 @@ function lowerVariableDeclarations(statementNode, compileContext, indent = '  ')
     }
     if (inferredFromLoweredInit === 'void*' && loweredInit) {
       const trimmedInit = loweredInit.trim();
-      if (/^__maia_closure_call_i32_\d+\(/.test(trimmedInit)) {
-        inferredFromLoweredInit = 'int';
-      } else if (/^(?:__maia_str_chain_\d+|__maiaregex__replace\(|__maia_array_join\(|__maia_str_slice\()/.test(trimmedInit)) {
+      if (/^(?:__maia_str_chain_\d+|__maiaregex__replace\(|__maia_array_join\(|__maia_str_slice\()/.test(trimmedInit)) {
         inferredFromLoweredInit = 'const char*';
       } else if (
         !new RegExp("[\"]|void\\*|__maia_closure_alloc|__maia_closure_bind|__maia_array_|__maia_runtime_|new ").test(trimmedInit)
