@@ -1348,21 +1348,25 @@ function lowerInfixExpressionValue(node, compileContext) {
         return `((${otherExpr}) ${parts[1]} 0)`;
       }
     }
-    if (strictOperator && lhsType !== 'any' && rhsType !== 'any' && lhsType !== rhsType) {
+    const isNumericLiteral = (exprText) => /^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(String(exprText || '').trim());
+    const stringVsMaybeUntypedInt = (lhsType === 'string' && rhsType === 'number' && !isNumericLiteral(parts[2]))
+      || (rhsType === 'string' && lhsType === 'number' && !isNumericLiteral(parts[0]));
+    if (strictOperator && lhsType !== 'any' && rhsType !== 'any' && lhsType !== rhsType && !stringVsMaybeUntypedInt) {
       return strictOperator === '!==' ? '1' : '0';
     }
     if (lhsType === 'string' || rhsType === 'string') {
       const otherIsDynamic = (lhsType === 'any' || rhsType === 'any'
+        || stringVsMaybeUntypedInt
         || parts[0].includes('__maia_runtime_value_get_') || parts[2].includes('__maia_runtime_value_get_'));
       if (strictOperator && lhsType !== rhsType && !otherIsDynamic) {
         return strictOperator === '!==' ? '1' : '0';
       }
       if (otherIsDynamic) {
-        const lStr = lhsType === 'string' ? (_el().lowerConsoleConcatPieceAsCString(operandNodes[0], compileContext) || parts[0]) : `(const char*)(${parts[0]})`;
-        const rStr = rhsType === 'string' ? (_el().lowerConsoleConcatPieceAsCString(operandNodes[1], compileContext) || parts[2]) : `(const char*)(${parts[2]})`;
+        const lStr = lhsType === 'string' ? (_el().lowerConsoleConcatPieceAsCString(operandNodes[0], compileContext) || parts[0]) : `(const char*)(long)(${parts[0]})`;
+        const rStr = rhsType === 'string' ? (_el().lowerConsoleConcatPieceAsCString(operandNodes[1], compileContext) || parts[2]) : `(const char*)(long)(${parts[2]})`;
         return parts[1] === '=='
-          ? `(${lStr} != 0 && ${rStr} != 0 && strcmp(${lStr}, ${rStr}) == 0)`
-          : `(${lStr} == 0 || ${rStr} == 0 || strcmp(${lStr}, ${rStr}) != 0)`;
+          ? `((unsigned long)(${lStr}) >= 1024 && (unsigned long)(${rStr}) >= 1024 && strcmp(${lStr}, ${rStr}) == 0)`
+          : `((unsigned long)(${lStr}) < 1024 || (unsigned long)(${rStr}) < 1024 || strcmp(${lStr}, ${rStr}) != 0)`;
       }
       const lhsExpr = _el().lowerConsoleConcatPieceAsCString(operandNodes[0], compileContext);
       const rhsExpr = _el().lowerConsoleConcatPieceAsCString(operandNodes[1], compileContext);
@@ -1888,7 +1892,7 @@ function lowerExpressionValue(node, compileContext) {
           const isPolyVar = Boolean(compileContext && compileContext.polymorphicIntVars && compileContext.polymorphicIntVars.has(trimmedLowered));
           if (isStr) {
             parts.push(lowered);
-          } else if (isPolyVar || localType === 'void*' || localType === 'const void*' || exprType === 'object' || exprType === 'array' || exprType === 'any' || /^__(?:maia_closure_call_|maia_runtime_value_get_)/.test(trimmedLowered)) {
+          } else if (isPolyVar || localType === 'void*' || localType === 'const void*' || exprType === 'object' || exprType === 'array' || exprType === 'any' || (exprType !== 'number' && exprType !== 'bool' && /^__(?:maia_closure_call_|maia_runtime_value_get_)/.test(trimmedLowered))) {
             if (compileContext) compileContext.consoleConcatHelperUsed = true;
             parts.push(`__maia_console_to_cstr_ptr((void*)(${lowered}))`);
           } else {

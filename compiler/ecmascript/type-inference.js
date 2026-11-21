@@ -12,17 +12,14 @@ function inferExprType(node, compileContext = null) {
     if (compileContext._inferExprTypeActive.has(node)) return 'any';
     compileContext._inferExprTypeActive.add(node);
   }
-  try {
-    const result = _inferExprTypeUncached(node, compileContext);
-    if (compileContext && compileContext._inferExprTypeCache) {
-      compileContext._inferExprTypeCache.set(node, result);
-    }
-    return result;
-  } finally {
-    if (compileContext && compileContext._inferExprTypeActive) {
-      compileContext._inferExprTypeActive.delete(node);
-    }
+  const result = _inferExprTypeUncached(node, compileContext);
+  if (compileContext && compileContext._inferExprTypeActive) {
+    compileContext._inferExprTypeActive.delete(node);
   }
+  if (compileContext && compileContext._inferExprTypeCache) {
+    compileContext._inferExprTypeCache.set(node, result);
+  }
+  return result;
 }
 
 function _inferExprTypeUncached(node, compileContext = null) {
@@ -244,7 +241,7 @@ function _inferExprTypeUncached(node, compileContext = null) {
     const directPropertyNode = directPropertyIndex >= 0 ? memberChildren[directPropertyIndex + 1] : null;
     const directPropertyName = directPropertyNode ? _ti().findFirstIdentifierValue(directPropertyNode) : null;
     const baseExpressionNode = directPropertyIndex > 0 ? memberChildren[0] : null;
-    if (directPropertyName === 'length') {
+    if (directPropertyName === 'length' || directPropertyName === 'byteLength') {
       return 'number';
     }
     if (directPropertyName === 'message') {

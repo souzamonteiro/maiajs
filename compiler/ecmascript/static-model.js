@@ -1151,15 +1151,35 @@ function resolveCallableNodeFromExpression(expressionNode, compileContext) {
 function resolveFlatStaticPrimitiveModel(expressionNode) {
   const flattenedText = _sm().flattenNodeText(expressionNode);
   if (new RegExp("^(?:'(?:\\\\.|[^'\\\\])*'|\"(?:\\\\.|[^\"\\\\])*\")$").test(flattenedText)) {
-    const normalized = _sm().normalizeJsStringLiteralForCpp(flattenedText);
+    const normalized = _sm().normalizeJsStringLiteralForCpp(String(flattenedText || ''));
     if (!normalized) {
       return { kind: 'string', value: '' };
     }
-    try {
-      return { kind: 'string', value: JSON.parse(normalized) };
-    } catch (_) {
-      return { kind: 'string', value: normalized.slice(1, -1) };
+    const jsonSafe = normalized
+      .replace(/((?:^|[^\\])(?:\\\\)*)\\073/g, '$1;')
+      .replace(/((?:^|[^\\])(?:\\\\)*)\\173/g, '$1{')
+      .replace(/((?:^|[^\\])(?:\\\\)*)\\175/g, '$1}')
+      .replace(/((?:^|[^\\])(?:\\\\)*)\\057/g, '$1/');
+    const inner = jsonSafe.length >= 2 ? jsonSafe.slice(1, -1) : jsonSafe;
+    let decoded = '';
+    for (let i = 0; i < inner.length; i += 1) {
+      const ch = inner.slice(i, i + 1);
+      if (ch === '\\' && i + 1 < inner.length) {
+        const next = inner.slice(i + 1, i + 2);
+        if (next === 'n') { decoded += '\n'; i += 1; continue; }
+        if (next === 'r') { decoded += '\r'; i += 1; continue; }
+        if (next === 't') { decoded += '\t'; i += 1; continue; }
+        if (next === 'b') { decoded += '\b'; i += 1; continue; }
+        if (next === 'f') { decoded += '\f'; i += 1; continue; }
+        if (next === '\\' || next === '"' || next === '\'' || next === '/') {
+          decoded += next;
+          i += 1;
+          continue;
+        }
+      }
+      decoded += ch;
     }
+    return { kind: 'string', value: decoded };
   }
   if (/^-?\d+(\.\d+)?$/.test(flattenedText)) {
     return { kind: 'number', value: Number(flattenedText) };

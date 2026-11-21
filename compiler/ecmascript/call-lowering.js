@@ -1198,7 +1198,8 @@ function lowerCallExpressionValue(node, compileContext) {
         : null;
       const allowStrSlice = (directPropertyName === 'substring')
         || (directPropertyName === 'slice' && baseType === 'string');
-      if ((directPropertyName !== 'slice' && directPropertyName !== 'substring') || allowStrSlice) {
+      const allowDynSlice = directPropertyName === 'slice' && baseType !== 'string';
+      if ((directPropertyName !== 'slice' && directPropertyName !== 'substring') || allowStrSlice || allowDynSlice) {
         const recvExpr = _cl().lowerExpressionValue(baseExpressionNode, compileContext);
         if (recvExpr !== null) {
           if (compileContext) compileContext.runtimeFallbackHelpersUsed = true;
@@ -1221,6 +1222,10 @@ function lowerCallExpressionValue(node, compileContext) {
             const hasEnd = argExprs.length >= 2 ? 1 : 0;
             const endExpr = argExprs.length >= 2 ? a1 : '-1';
             loweredCall = `__maia_str_slice((const char*)(${recvExpr}), (int)(${a0}), (int)(${endExpr}), ${hasEnd})`;
+          } else if (allowDynSlice) {
+            const hasEnd = argExprs.length >= 2 ? 1 : 0;
+            const endExpr = argExprs.length >= 2 ? a1 : '-1';
+            loweredCall = `__maia_dyn_slice((void*)(${recvExpr}), (int)(${a0}), (int)(${endExpr}), ${hasEnd})`;
           }
         }
       }
@@ -1455,15 +1460,15 @@ function lowerCallExpressionValue(node, compileContext) {
   // JS-runtime methods (Promise.then, Array.filter, etc.) have no C++98 equivalent
   // and must not be emitted as chained member calls. When encountered, truncate the
   // chain at that point — the statement retains the side-effects of the base call.
-  let firstArgsIndex = -1;
-  for (let ci = 0; ci < children.length; ci += 1) {
-    if (children[ci] === argsNode) {
-      firstArgsIndex = ci;
+  let i = 0;
+  for (i = 0; i < children.length; i += 1) {
+    if (children[i] === argsNode) {
+      i += 1;
       break;
     }
   }
   let chainTruncated = false;
-  for (let i = (firstArgsIndex >= 0 ? firstArgsIndex + 1 : children.length); i < children.length; i += 1) {
+  for (; i < children.length; i += 1) {
     if (chainTruncated) { break; }
     const child = children[i];
     if (!child) {

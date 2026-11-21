@@ -22,6 +22,7 @@ function walk(node, visit) {
 }
 
 function flattenNodeText(node, maxLen = 160) {
+  const effectiveMaxLen = maxLen > 0 ? maxLen : 160;
   const parts = [];
   walk(node, (candidate) => {
     if (!candidate || candidate.kind !== 'terminal' || candidate.value == null) {
@@ -30,10 +31,10 @@ function flattenNodeText(node, maxLen = 160) {
     parts.push(String(candidate.value));
   });
   const text = parts.join('').replace(/\s+/g, ' ').trim();
-  if (text.length <= maxLen) {
+  if (text.length <= effectiveMaxLen) {
     return text;
   }
-  return `${text.slice(0, maxLen - 3)}...`;
+  return `${text.slice(0, effectiveMaxLen - 3)}...`;
 }
 
 function getTreeNavigationIndex(root) {
@@ -46,10 +47,10 @@ function getTreeNavigationIndex(root) {
     return cached;
   }
 
-  const parentByNode = new WeakMap();
-  const enterByNode = new WeakMap();
-  const exitByNode = new WeakMap();
-  let clock = 0;
+  const parentByNode = new Map();
+  const enterByNode = new Map();
+  const exitByNode = new Map();
+  let clock = 1;
 
   function indexNode(node, parent = null) {
     if (!node || typeof node !== 'object') {
@@ -128,7 +129,11 @@ function findNodePath(root, target) {
     return [];
   }
 
-  return path.reverse();
+  const reversed = [];
+  for (let i = path.length - 1; i >= 0; i -= 1) {
+    reversed.push(path[i]);
+  }
+  return reversed;
 }
 
 function nodeContainsTarget(root, target) {
@@ -157,15 +162,16 @@ function nodeContainsTarget(root, target) {
   return rootEnter <= targetEnter && targetExit <= rootExit;
 }
 
-function findFirstTerminalByToken(node, tokenName) {
+function findFirstTerminalByToken(node, tokenName = '') {
   if (!node || typeof node !== 'object') {
     return null;
   }
-  if (node.kind === 'terminal' && node.token === tokenName) {
+  const targetToken = String(tokenName || '');
+  if (node.kind === 'terminal' && String(node.token || '') === targetToken) {
     return node;
   }
   for (const child of (node.children || [])) {
-    const found = findFirstTerminalByToken(child, tokenName);
+    const found = findFirstTerminalByToken(child, targetToken);
     if (found) {
       return found;
     }
@@ -173,30 +179,32 @@ function findFirstTerminalByToken(node, tokenName) {
   return null;
 }
 
-function hasNonterminal(node, nonterminalName) {
+function hasNonterminal(node, nonterminalName = '') {
   if (!node || typeof node !== 'object') {
     return false;
   }
-  if (node.kind === 'nonterminal' && node.name === nonterminalName) {
+  const targetName = String(nonterminalName || '');
+  if (node.kind === 'nonterminal' && String(node.name || '') === targetName) {
     return true;
   }
-  return (node.children || []).some((child) => hasNonterminal(child, nonterminalName));
+  return (node.children || []).some((child) => hasNonterminal(child, targetName));
 }
 
-function findFirstNonterminal(node, nonterminalName) {
+function findFirstNonterminal(node, nonterminalName = '') {
   if (!node || typeof node !== 'object') {
     return null;
   }
+  const targetName = String(nonterminalName || '');
   let cachedByName = FIRST_NONTERMINAL_CACHE.get(node);
-  if (cachedByName && cachedByName.has(nonterminalName)) {
-    return cachedByName.get(nonterminalName);
+  if (cachedByName && cachedByName.has(targetName)) {
+    return cachedByName.get(targetName);
   }
-  if (node.kind === 'nonterminal' && node.name === nonterminalName) {
+  if (node.kind === 'nonterminal' && String(node.name || '') === targetName) {
     return node;
   }
   let found = null;
   for (const child of (node.children || [])) {
-    found = findFirstNonterminal(child, nonterminalName);
+    found = findFirstNonterminal(child, targetName);
     if (found) {
       break;
     }

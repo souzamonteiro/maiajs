@@ -13,7 +13,7 @@ function analyzePromiseUsage(tree, helpers) {
   let usesAsyncFunction = false;
   let usesAwait = false;
 
-  function walk(node) {
+  function visitPromiseAst(node) {
     if (!node || typeof node !== 'object') return;
     if (node.kind === 'nonterminal') {
       if (node.name === 'asyncFunctionDeclaration' || node.name === 'asyncFunctionExpression' || node.name === 'asyncArrowFunction') {
@@ -30,15 +30,14 @@ function analyzePromiseUsage(tree, helpers) {
         }
       } else if (node.name === 'callExpression') {
         const textIds = [];
-        let collectIds = null;
-        collectIds = (n) => {
+        function collectIds(n) {
           if (!n || typeof n !== 'object') return;
           if (n.kind === 'nonterminal' && n.name === 'arguments') return;
           if (n.kind === 'terminal' && (n.token === 'TOKEN_identifier' || n.value === 'then' || n.value === 'catch' || n.value === 'finally')) {
             textIds.push(n.value);
           }
           for (const sc of n.children || []) collectIds(sc);
-        };
+        }
         collectIds(node);
         if (textIds[0] === 'Promise' && ['resolve', 'reject', 'all', 'race'].includes(textIds[1])) {
           usesPromiseStatic = true;
@@ -52,11 +51,11 @@ function analyzePromiseUsage(tree, helpers) {
       }
     }
     if (Array.isArray(node.children)) {
-      for (const c of node.children) walk(c);
+      for (const c of node.children) visitPromiseAst(c);
     }
   }
 
-  walk(tree);
+  visitPromiseAst(tree);
 
   const enabled = usesNewPromise
     || usesSetTimeout

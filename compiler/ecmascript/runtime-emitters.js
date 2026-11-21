@@ -28,6 +28,15 @@ function collectObjectLiteralArities(tree, compileContext = null) {
   return { simpleArities, requiresBuilderHooks };
 }
 
+function maxSetValue(s) {
+  let m = -1;
+  if (!s) return m;
+  for (const v of s) {
+    if (v > m) m = v;
+  }
+  return m;
+}
+
 function emitObjectLiteralRuntimeDeclsCpp(tree, compileContext = null) {
   const { simpleArities, requiresBuilderHooks } = collectObjectLiteralArities(tree, compileContext);
   const requiresCtorObjectSeed = _deps().collectTopLevelConstructorFunctionExpressionBindings(tree).length > 0;
@@ -38,7 +47,7 @@ function emitObjectLiteralRuntimeDeclsCpp(tree, compileContext = null) {
   const decls = [];
 
   if (simpleArities.size > 0) {
-    const maxArity = Math.max(...Array.from(simpleArities.values()));
+    const maxArity = maxSetValue(simpleArities);
     for (let arity = 0; arity <= maxArity; arity += 1) {
       if (arity === 0) {
         decls.push('extern void* __maia_obj_literal0(void);');
@@ -189,7 +198,7 @@ function emitSharedRuntimeFallbackHelpersCpp(tree, compileContext = null) {
     '  return 0;',
     '}',
     'static int __maia_runtime_value_length(void* value) {',
-    '  if (!value || ((unsigned long)value) < 16) { return 0; }',
+    '  if (!value || ((unsigned long)value) < 1024) { return 0; }',
     '  __maia_runtime_value* v = (__maia_runtime_value*)value;',
     '  if (v->tag == 1 || v->tag == 2) { return v->a; }',
     '  if ((v->tag >= 3 && v->tag <= 16) || v->tag == 0x01000001 || v->tag == 0x01000002) { return 0; }',
@@ -239,6 +248,34 @@ function emitSharedRuntimeFallbackHelpersCpp(tree, compileContext = null) {
     '  if (!v || ((unsigned long)v) < 1024) { return 0; }',
     '  int tag = *((const int*)v);',
     '  return (tag == 2 || tag == 4) ? 1 : 0;',
+    '}',
+    'static void* __maia_dyn_slice(void* target, int start, int end, int has_end) {',
+    '  if (!target || ((unsigned long)target) < 1024) { return __maia_runtime_alloc_value(2, 0, 0, 0); }',
+    '  int tag = *((const int*)target);',
+    '  if (tag == 2 || tag == 4) {',
+    '    __maia_runtime_value* arr = (__maia_runtime_value*)target;',
+    '    int len = arr->a;',
+    '    int s = start < 0 ? len + start : start;',
+    '    if (s < 0) s = 0; if (s > len) s = len;',
+    '    int e = has_end ? (end < 0 ? len + end : end) : len;',
+    '    if (e < 0) e = 0; if (e > len) e = len;',
+    '    int n = e > s ? e - s : 0;',
+    '    void* out = __maia_runtime_alloc_value(2, n, 0, 0);',
+    '    int i = 0;',
+    '    for (i = 0; i < n; i++) { __maia_runtime_value_set_index(out, i, arr->items[s + i]); }',
+    '    return out;',
+    '  }',
+    '  const char* str = (const char*)target;',
+    '  int len = 0; while (str[len]) len++;',
+    '  int s = start < 0 ? len + start : start;',
+    '  if (s < 0) s = 0; if (s > len) s = len;',
+    '  int e = has_end ? (end < 0 ? len + end : end) : len;',
+    '  if (e < 0) e = 0; if (e > len) e = len;',
+    '  int n = e > s ? e - s : 0;',
+    '  char* out = (char*)__malloc((unsigned long)(n + 1));',
+    '  int i = 0; for (i = 0; i < n; i++) out[i] = str[s + i];',
+    '  out[n] = 0;',
+    '  return (void*)out;',
     '}',
     'static int __maia_str_charCodeAt(const char* s, int idx) {',
     '  if (!s || idx < 0) { return 0; }',
@@ -371,6 +408,7 @@ function emitSharedRuntimeFallbackHelpersCpp(tree, compileContext = null) {
       '  if (v && (v->tag == 7 || v->tag == 8) && property_key && strcmp(property_key, "byteLength") == 0) { return (long)(v->tag == 7 ? v->a : v->a * v->b); }',
       '  if (v && v->tag == 8 && property_key && strcmp(property_key, "length") == 0) { return (long)v->a; }'
     ] : []),
+    '  if (v && property_key && (v->tag == 0x01000001 || v->tag == 0x01000002) && strcmp(property_key, "size") == 0) { return (long)v->a; }',
     '  if (!v || !property_key || v->tag != 1) { return 0; }',
     '  if (v->k1 && strcmp(v->k1, property_key) == 0) { return v->v1; }',
     '  if (v->k2 && strcmp(v->k2, property_key) == 0) { return v->v2; }',
@@ -658,7 +696,7 @@ function emitObjectLiteralRuntimeFallbackCpp(tree, compileContext = null) {
     return '';
   }
 
-  const maxArity = simpleArities.size > 0 ? Math.max(...Array.from(simpleArities.values())) : 0;
+  const maxArity = simpleArities.size > 0 ? maxSetValue(simpleArities) : 0;
   const lines = [];
 
   lines.push('void* __maia_obj_literal0(void) {');
@@ -787,7 +825,7 @@ function emitArrayLiteralRuntimeDeclsCpp(tree) {
   }
 
   const maxArity = stats.simpleArities.size > 0
-    ? Math.min(4, Math.max(...Array.from(stats.simpleArities.values())))
+    ? Math.min(4, maxSetValue(stats.simpleArities))
     : -1;
   const decls = [];
 
@@ -829,7 +867,7 @@ function emitArrayLiteralRuntimeFallbackCpp(tree) {
   }
 
   const maxArity = stats.simpleArities.size > 0
-    ? Math.min(4, Math.max(...Array.from(stats.simpleArities.values())))
+    ? Math.min(4, maxSetValue(stats.simpleArities))
     : -1;
   const lines = [];
 

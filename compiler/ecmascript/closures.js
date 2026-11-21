@@ -408,10 +408,114 @@ function isNonEscapingArrowBinding(scopeBodyNode, varName, helpers) {
   return !escapes;
 }
 
+function discoverNestedScopes(curr, isRoot, parentCallExpr, parentVarDeclName, scope, bodyOrNode, isProgram, state) {
+  if (!curr || curr.kind !== 'nonterminal') {
+    return;
+  }
+  const helpers = state.helpers;
+  if (!isRoot && (curr.name === 'functionDeclaration'
+    || curr.name === 'functionExpression'
+    || curr.name === 'arrowFunction'
+    || curr.name === 'asyncArrowFunction'
+    || curr.name === 'methodDefinition')) {
+    const childIsTopLevel = (isProgram && curr.name === 'functionDeclaration') || curr.name === 'methodDefinition';
+    const childScope = buildScopeNode(curr, scope, false, childIsTopLevel, state);
+    if (curr.name === 'arrowFunction') {
+      if (parentCallExpr && isStaticArrayForEachCall(parentCallExpr, helpers)) {
+        childScope.isStaticallyInlined = true;
+      } else if (parentVarDeclName && isNonEscapingArrowBinding(bodyOrNode, parentVarDeclName, helpers)) {
+        childScope.isStaticallyInlined = true;
+      }
+    }
+    return;
+  }
+  let nextCallExpr = parentCallExpr;
+  if (curr.name === 'callExpression') {
+    nextCallExpr = curr;
+  }
+  let nextVarDeclName = null;
+  if (curr.name === 'variableDeclaration' || curr.name === 'lexicalBinding') {
+    const bi = ast_utils.findFirstNonterminal(curr, 'bindingIdentifier')
+      || ast_utils.findFirstNonterminal(curr, 'identifier');
+    nextVarDeclName = bi ? ast_utils.findFirstIdentifierValue(bi) : null;
+  } else if (parentVarDeclName && curr.name !== 'block' && curr.name !== 'statement') {
+    nextVarDeclName = parentVarDeclName;
+  }
+  const children = curr.children || [];
+  for (let i = 0; i < children.length; i += 1) {
+    discoverNestedScopes(children[i], false, nextCallExpr, nextVarDeclName, scope, bodyOrNode, isProgram, state);
+  }
+}
+
+function buildScopeNode(node, parentScope, isProgram, isTopLevelDecl, state) {
+  const helpers = state.helpers;
+  const isClosure = !isProgram && isClosureCandidateNode(node, isTopLevelDecl);
+  const params = isProgram ? [] : collectParamNames(node, helpers);
+  const bodyNode = isProgram ? node : collectBodyNode(node, helpers);
+  const locals = collectOwnDeclaredLocals(bodyNode || node, isProgram, helpers);
+  if (!isProgram) {
+    for (const pLocal of collectDestructuredParamNames(node, helpers)) {
+      locals.add(pLocal);
+    }
+  }
+  const directRefs = collectReferencedIdentifiersDirect(bodyNode || node, helpers);
+  const mutatedInSubtree = collectMutatedIdentifiersInSubtree(bodyNode || node, helpers);
+
+  let selfName = null;
+  if (!isProgram && (node.name === 'functionDeclaration' || node.name === 'functionExpression')) {
+    selfName = extractFnDeclNameLocal(node);
+    if (!selfName && ast_utils.findFirstNonterminal) {
+      const bi = (node.children || []).find((c) => c && c.kind === 'nonterminal' && c.name === 'bindingIdentifier')
+        || (node.children || []).find((c) => c && c.kind === 'nonterminal' && c.name === 'identifier');
+      if (bi) {
+        selfName = ast_utils.findFirstIdentifierValue(bi);
+      }
+    }
+  }
+
+  let fnId = 0;
+  if (isClosure) {
+    fnId = state.nextFnId;
+    state.nextFnId += 1;
+  }
+
+  const scope = {
+    node,
+    parentScope,
+    isProgram,
+    isClosure,
+    isAsync: Boolean(node && (node.name === 'asyncArrowFunction' || node.name === 'asyncFunctionDeclaration' || node.name === 'asyncFunctionExpression')),
+    fnId,
+    selfName,
+    params,
+    paramSet: new Set(params),
+    locals,
+    ownVars: new Set([...params, ...locals]),
+    directRefs,
+    mutatedInSubtree,
+    capturedByInner: new Set(),
+    boxedVars: new Set(),
+    captures: [],
+    children: [],
+    returnTypeCpp: 'int'
+  };
+
+  if (parentScope) {
+    parentScope.children.push(scope);
+  }
+  state.scopesByNode.set(node, scope);
+  if (isClosure) {
+    state.orderedClosures.push(scope);
+  }
+
+  discoverNestedScopes(bodyNode || node, true, null, null, scope, bodyNode || node, isProgram, state);
+  return scope;
+}
+
 function analyzeClosures(tree, compileContext, helpers) {
   const scopesByNode = new Map();
   const orderedClosures = [];
-  let nextFnId = 1;
+  const scopeState = { helpers, scopesByNode, orderedClosures, nextFnId: 1 };
 
   const topLevelFnNames = new Set();
   const topLevelVarNames = new Set();
@@ -427,106 +531,7 @@ function analyzeClosures(tree, compileContext, helpers) {
   }
 
   // Step 1: Build scope tree for program + all functions/arrows
-  let buildScope = null;
-  buildScope = (node, parentScope, isProgram, isTopLevelDecl) => {
-    const isClosure = !isProgram && isClosureCandidateNode(node, isTopLevelDecl);
-    const params = isProgram ? [] : collectParamNames(node, helpers);
-    const bodyNode = isProgram ? node : collectBodyNode(node, helpers);
-    const locals = collectOwnDeclaredLocals(bodyNode || node, isProgram, helpers);
-    if (!isProgram) {
-      for (const pLocal of collectDestructuredParamNames(node, helpers)) {
-        locals.add(pLocal);
-      }
-    }
-    const directRefs = collectReferencedIdentifiersDirect(bodyNode || node, helpers);
-    const mutatedInSubtree = collectMutatedIdentifiersInSubtree(bodyNode || node, helpers);
-
-    let selfName = null;
-    if (!isProgram && (node.name === 'functionDeclaration' || node.name === 'functionExpression')) {
-      selfName = extractFnDeclNameLocal(node);
-      if (!selfName && ast_utils.findFirstNonterminal) {
-        const bi = (node.children || []).find((c) => c && c.kind === 'nonterminal' && c.name === 'bindingIdentifier')
-          || (node.children || []).find((c) => c && c.kind === 'nonterminal' && c.name === 'identifier');
-        if (bi) {
-          selfName = ast_utils.findFirstIdentifierValue(bi);
-        }
-      }
-    }
-
-    const scope = {
-      node,
-      parentScope,
-      isProgram,
-      isClosure,
-      isAsync: Boolean(node && (node.name === 'asyncArrowFunction' || node.name === 'asyncFunctionDeclaration' || node.name === 'asyncFunctionExpression')),
-      fnId: isClosure ? nextFnId++ : 0,
-      selfName,
-      params,
-      paramSet: new Set(params),
-      locals,
-      ownVars: new Set([...params, ...locals]),
-      directRefs,
-      mutatedInSubtree,
-      capturedByInner: new Set(),
-      boxedVars: new Set(),
-      captures: [],
-      children: [],
-      returnTypeCpp: 'int'
-    };
-
-    if (parentScope) {
-      parentScope.children.push(scope);
-    }
-    scopesByNode.set(node, scope);
-    if (isClosure) {
-      orderedClosures.push(scope);
-    }
-
-    // Discover nested functions/arrows inside bodyNode
-    let discoverNested = null;
-    discoverNested = (curr, isRoot, parentCallExpr, parentVarDeclName) => {
-      if (!curr || curr.kind !== 'nonterminal') {
-        return;
-      }
-      if (!isRoot && (curr.name === 'functionDeclaration'
-        || curr.name === 'functionExpression'
-        || curr.name === 'arrowFunction'
-        || curr.name === 'asyncArrowFunction'
-        || curr.name === 'methodDefinition')) {
-        const childIsTopLevel = (isProgram && curr.name === 'functionDeclaration') || curr.name === 'methodDefinition';
-        const childScope = buildScope(curr, scope, false, childIsTopLevel);
-        if (curr.name === 'arrowFunction') {
-          if (parentCallExpr && isStaticArrayForEachCall(parentCallExpr, helpers)) {
-            childScope.isStaticallyInlined = true;
-          } else if (parentVarDeclName && isNonEscapingArrowBinding(bodyNode || node, parentVarDeclName, helpers)) {
-            childScope.isStaticallyInlined = true;
-          }
-        }
-        return;
-      }
-      let nextCallExpr = parentCallExpr;
-      if (curr.name === 'callExpression') {
-        nextCallExpr = curr;
-      }
-      let nextVarDeclName = null;
-      if (curr.name === 'variableDeclaration' || curr.name === 'lexicalBinding') {
-        const bi = ast_utils.findFirstNonterminal(curr, 'bindingIdentifier')
-          || ast_utils.findFirstNonterminal(curr, 'identifier');
-        nextVarDeclName = bi ? ast_utils.findFirstIdentifierValue(bi) : null;
-      } else if (parentVarDeclName && curr.name !== 'block' && curr.name !== 'statement') {
-        nextVarDeclName = parentVarDeclName;
-      }
-      const children = curr.children || [];
-      for (let i = 0; i < children.length; i += 1) {
-        discoverNested(children[i], false, nextCallExpr, nextVarDeclName);
-      }
-    };
-
-    discoverNested(bodyNode || node, true, null, null);
-    return scope;
-  };
-
-  const rootScope = buildScope(tree, null, true, false);
+  const rootScope = buildScopeNode(tree, null, true, false, scopeState);
 
   // Step 2: Resolve free variables bottom-up (so nested captures propagate to outer closures)
   function resolveFreeVars(scope) {
@@ -653,7 +658,8 @@ function analyzeClosures(tree, compileContext, helpers) {
             const targetScope = topLevelBindingNodes.get(id);
             if (!targetScope.isClosure) {
               targetScope.isClosure = true;
-              targetScope.fnId = nextFnId++;
+              targetScope.fnId = scopeState.nextFnId;
+              scopeState.nextFnId += 1;
               orderedClosures.push(targetScope);
             }
             topLevelClosureByName.set(id, targetScope);

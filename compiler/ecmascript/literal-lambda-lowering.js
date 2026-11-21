@@ -92,7 +92,7 @@ function lowerConsoleConcatPieceAsCString(pieceNode, compileContext) {
     : null;
   const staticPieceJsString = _ll().staticModelToJsString(staticPieceModel);
   if (staticPieceJsString !== null) {
-    const loweredPiece = `__maia_console_to_cstr_string((const char*)(${JSON.stringify(staticPieceJsString)}))`;
+    const loweredPiece = `__maia_console_to_cstr_string((const char*)(${String(_ll().staticStringLiteralCpp(staticPieceJsString))}))`;
     if (compileContext && pieceNode && typeof pieceNode === 'object') {
       compileContext._consoleConcatPieceCache.set(pieceNode, loweredPiece);
     }
@@ -195,10 +195,9 @@ function lowerConsoleConcatPieceAsCString(pieceNode, compileContext) {
     if (!canHoistConsolePiece) {
       return expr;
     }
-    if (compileContext._consoleValueTempCount === undefined) {
-      compileContext._consoleValueTempCount = 0;
-    }
-    const tempName = `__maia_console_value_tmp${compileContext._consoleValueTempCount++}`;
+    const nextTempIdx = compileContext._consoleValueTempCount || 0;
+    compileContext._consoleValueTempCount = nextTempIdx + 1;
+    const tempName = `__maia_console_value_tmp${nextTempIdx}`;
     compileContext._preludeStatements.push(`${cppType} ${tempName} = ${expr};`);
     return tempName;
   };
@@ -1614,30 +1613,34 @@ function lowerArrowFunctionValue(arrowNode, isAsync = false, compileContext = nu
   return hookCall;
 }
 
-function normalizeJsStringLiteralForCpp(raw) {
-  if (typeof raw !== 'string' || raw.length < 2) {
+function normalizeJsStringLiteralForCpp(raw = '') {
+  if (!raw) {
+    return null;
+  }
+  const rawStr = String(raw);
+  if (rawStr.length < 2) {
     return null;
   }
 
-  const quote = raw[0];
-  if ((quote !== '"' && quote !== '\'') || raw[raw.length - 1] !== quote) {
+  const quoteCode = rawStr.charCodeAt(0);
+  if ((quoteCode !== 34 && quoteCode !== 39) || rawStr.charCodeAt(rawStr.length - 1) !== quoteCode) {
     return null;
   }
 
   let decoded = '';
-  for (let i = 1; i < raw.length - 1; i += 1) {
-    const ch = raw[i];
-    if (ch !== '\\') {
-      decoded += ch;
+  for (let i = 1; i < rawStr.length - 1; i += 1) {
+    const chCode = rawStr.charCodeAt(i);
+    if (chCode !== 92) {
+      decoded += rawStr.slice(i, i + 1);
       continue;
     }
 
-    if (i + 1 >= raw.length - 1) {
+    if (i + 1 >= rawStr.length - 1) {
       decoded += '\\';
       break;
     }
 
-    const esc = raw[i + 1];
+    const esc = rawStr.slice(i + 1, i + 2);
     i += 1;
     if (esc === 'n') { decoded += '\n'; continue; }
     if (esc === 'r') { decoded += '\r'; continue; }
@@ -1651,8 +1654,8 @@ function normalizeJsStringLiteralForCpp(raw) {
     if (esc === '"') { decoded += '"'; continue; }
     if (esc === '`') { decoded += '`'; continue; }
 
-    if (esc === 'x' && i + 2 < raw.length - 1) {
-      const hex = raw.slice(i + 1, i + 3);
+    if (esc === 'x' && i + 2 < rawStr.length - 1) {
+      const hex = rawStr.slice(i + 1, i + 3);
       const code = Number.parseInt(hex, 16);
       if (!Number.isNaN(code)) {
         decoded += String.fromCharCode(code);
@@ -1661,8 +1664,8 @@ function normalizeJsStringLiteralForCpp(raw) {
       }
     }
 
-    if (esc === 'u' && i + 4 < raw.length - 1) {
-      const hex = raw.slice(i + 1, i + 5);
+    if (esc === 'u' && i + 4 < rawStr.length - 1) {
+      const hex = rawStr.slice(i + 1, i + 5);
       const code = Number.parseInt(hex, 16);
       if (!Number.isNaN(code)) {
         decoded += String.fromCharCode(code);
@@ -1674,7 +1677,7 @@ function normalizeJsStringLiteralForCpp(raw) {
     decoded += esc;
   }
 
-  return _ll().staticStringLiteralCpp(decoded);
+  return String(_ll().staticStringLiteralCpp(decoded));
 }
 
 function lowerLiteralValue(node, compileContext) {
@@ -1724,7 +1727,7 @@ function lowerLiteralValue(node, compileContext) {
         }
         return null;
       }
-      return normalizeJsStringLiteralForCpp(t.value) || t.value;
+      return normalizeJsStringLiteralForCpp(String(t.value || '')) || t.value;
     }
     if (child.name === 'numericLiteral') {
       const t = (child.children || []).find((c) => c.kind === 'terminal');

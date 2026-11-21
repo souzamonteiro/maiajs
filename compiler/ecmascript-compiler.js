@@ -652,13 +652,17 @@ function collectVisibleVariableBindingsAtNode(targetNode, compileContext) {
     if (stmtFirst && (stmtFirst.name === 'functionDeclaration' || stmtFirst.name === 'classDeclaration' || stmtFirst.name === 'asyncFunctionDeclaration')) {
       return;
     }
-    const declarationNode = (statementNode.children || []).find(
+    let declarationNode = (statementNode.children || []).find(
       (child) => child
         && child.kind === 'nonterminal'
         && (child.name === 'variableStatement' || child.name === 'letDeclaration' || child.name === 'constDeclaration' || child.name === 'lexicalDeclaration')
-    ) || (stmtFirst && stmtFirst.name === 'declaration'
-      ? (findFirstNonterminal(stmtFirst, 'lexicalDeclaration') || findFirstNonterminal(stmtFirst, 'variableStatement') || findFirstNonterminal(stmtFirst, 'letDeclaration') || findFirstNonterminal(stmtFirst, 'constDeclaration'))
-      : null);
+    ) || null;
+    if (!declarationNode && stmtFirst && stmtFirst.name === 'declaration') {
+      declarationNode = findFirstNonterminal(stmtFirst, 'lexicalDeclaration');
+      if (!declarationNode) declarationNode = findFirstNonterminal(stmtFirst, 'variableStatement');
+      if (!declarationNode) declarationNode = findFirstNonterminal(stmtFirst, 'letDeclaration');
+      if (!declarationNode) declarationNode = findFirstNonterminal(stmtFirst, 'constDeclaration');
+    }
     if (declarationNode) {
       const declarationIsConst = declarationNode.name === 'constDeclaration'
         || Boolean(findFirstTerminalByToken(declarationNode, 'TOKEN_const'));
@@ -1171,14 +1175,15 @@ function findBoundVariableInitializerExpressionAtNode(name, node, compileContext
         break;
       }
 
-      const declarationNode = (statementNode.children || []).find(
+      let declarationNode = (statementNode.children || []).find(
         (child) => child
           && child.kind === 'nonterminal'
           && (child.name === 'variableStatement' || child.name === 'letDeclaration' || child.name === 'constDeclaration' || child.name === 'lexicalDeclaration')
-      ) || findFirstNonterminal(statementNode, 'variableStatement')
-        || findFirstNonterminal(statementNode, 'letDeclaration')
-        || findFirstNonterminal(statementNode, 'constDeclaration')
-        || findFirstNonterminal(statementNode, 'lexicalDeclaration');
+      ) || null;
+      if (!declarationNode) declarationNode = findFirstNonterminal(statementNode, 'variableStatement');
+      if (!declarationNode) declarationNode = findFirstNonterminal(statementNode, 'letDeclaration');
+      if (!declarationNode) declarationNode = findFirstNonterminal(statementNode, 'constDeclaration');
+      if (!declarationNode) declarationNode = findFirstNonterminal(statementNode, 'lexicalDeclaration');
       if (!declarationNode) {
         continue;
       }
@@ -2783,7 +2788,7 @@ function extractStringLiteralValue(node) {
     return null;
   }
 
-  const normalized = normalizeJsStringLiteralForCpp(terminal.value);
+  const normalized = normalizeJsStringLiteralForCpp(String(terminal.value || ''));
   if (!normalized) {
     return '';
   }
