@@ -725,20 +725,23 @@ function inferReturnExpressionCppType(expressionNode, returnTypeMap = new Map(),
     : null;
 
   let loweredExprForTypeHint = null;
-  const isSmallExprForHint = (() => {
+  let isSmallExprForHint = true;
+  {
     let count = 0;
     const stack = [expressionNode];
-    while (stack.length > 0) {
-      const cur = stack.pop();
+    for (let si = 0; si < stack.length; si += 1) {
+      const cur = stack[si];
       if (!cur) continue;
       count += 1;
-      if (count > 80) return false;
+      if (count > 80) {
+        isSmallExprForHint = false;
+        break;
+      }
       if (cur.children) {
         for (let ci = 0; ci < cur.children.length; ci += 1) stack.push(cur.children[ci]);
       }
     }
-    return true;
-  })();
+  }
 
   const nestedLogicalNode = expressionNode.name === 'logicalORExpression' || expressionNode.name === 'logicalANDExpression'
     ? expressionNode
@@ -751,13 +754,7 @@ function inferReturnExpressionCppType(expressionNode, returnTypeMap = new Map(),
     const logicalOperands = ((nestedLogicalNode && nestedLogicalNode.children) || []).filter(
       (child) => child && child.kind === 'nonterminal'
     );
-    const loweredOperands = logicalOperands.map((operandNode) => {
-      try {
-        return _ti().lowerExpressionValue(operandNode, analysisCompileContext);
-      } catch (_) {
-        return null;
-      }
-    });
+    const loweredOperands = logicalOperands.map((operandNode) => _ti().lowerExpressionValue(operandNode, analysisCompileContext));
     if (loweredOperands.length >= 2 && loweredOperands.every((expr) => isStringLikeLoweredReturnExpression(expr))) {
       return 'const char*';
     }
@@ -794,26 +791,23 @@ function inferReturnExpressionCppType(expressionNode, returnTypeMap = new Map(),
         ? analysisContext.objectLiteralPropertyTypesByFunctionNode
         : null
     });
-  if (inferredExprType === 'string') {
+  const trimmedInferredType = inferredExprType ? inferredExprType.trim() : '';
+  if (trimmedInferredType === 'string') {
     return 'const char*';
   }
-  if (inferredExprType === 'number') {
+  if (trimmedInferredType === 'number') {
     return 'double';
   }
-  if (inferredExprType === 'bool') {
+  if (trimmedInferredType === 'bool') {
     return 'int';
   }
-  if (inferredExprType === 'object' || inferredExprType === 'array' || inferredExprType === 'function') {
+  if (trimmedInferredType === 'object' || trimmedInferredType === 'array' || trimmedInferredType === 'function') {
     return 'void*';
   }
 
-  if (analysisContext && analysisContext.tree && inferredExprType === 'any') {
+  if (analysisContext && analysisContext.tree && trimmedInferredType === 'any') {
     if (loweredExprForTypeHint === null && analysisCompileContext && isSmallExprForHint) {
-      try {
-        loweredExprForTypeHint = _ti().lowerExpressionValue(expressionNode, analysisCompileContext);
-      } catch (_) {
-        loweredExprForTypeHint = null;
-      }
+      loweredExprForTypeHint = _ti().lowerExpressionValue(expressionNode, analysisCompileContext);
     }
     const loweredExpr = loweredExprForTypeHint;
     if (isStringLikeLoweredReturnExpression(loweredExpr)) {
@@ -1201,13 +1195,14 @@ function refineFunctionReturnTypesWithLoweredExpressions(tree, compileContext) {
       continue;
     }
 
-    const loweredReturnExprs = returnExprNodes.map((expr) => {
-      try {
-        return _ti().lowerExpressionValue(expr, compileContext);
-      } catch (_) {
-        return null;
-      }
-    });
+    const prevStrictLowering = compileContext ? compileContext.strictLowering : false;
+    if (compileContext) {
+      compileContext.strictLowering = false;
+    }
+    const loweredReturnExprs = returnExprNodes.map((expr) => _ti().lowerExpressionValue(expr, compileContext));
+    if (compileContext) {
+      compileContext.strictLowering = prevStrictLowering;
+    }
 
     if (loweredReturnExprs.length > 0
       && loweredReturnExprs.every((expr) => isStringLikeLoweredReturnExpression(expr))) {

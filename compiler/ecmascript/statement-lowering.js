@@ -1005,9 +1005,10 @@ function lowerStatementNode(statementNode, compileContext, indentLevel = 1, opti
       }
       
       if (bodyStmt) {
-        lines.push(...lowerStatementNode(bodyStmt, compileContext, indentLevel + 1, Object.assign({}, options, {
+        lines.push(...lowerStatementNode(bodyStmt, compileContext, indentLevel + 1, {
+          ...options,
           labelledContinueTarget: null
-        })));
+        }));
       } else {
         _sl().reportUnsupportedLowering(
           compileContext,
@@ -1050,9 +1051,10 @@ function lowerStatementNode(statementNode, compileContext, indentLevel = 1, opti
       lines.push(`${indent}do {`);
       
       if (bodyStmt) {
-        lines.push(...lowerStatementNode(bodyStmt, compileContext, indentLevel + 1, Object.assign({}, options, {
+        lines.push(...lowerStatementNode(bodyStmt, compileContext, indentLevel + 1, {
+          ...options,
           labelledContinueTarget: null
-        })));
+        }));
       } else {
         _sl().reportUnsupportedLowering(
           compileContext,
@@ -1479,9 +1481,10 @@ function lowerStatementNode(statementNode, compileContext, indentLevel = 1, opti
       }
 
       if (bodyStmt) {
-        lines.push(...lowerStatementNode(bodyStmt, compileContext, bodyIndentLevel, Object.assign({}, options, {
+        lines.push(...lowerStatementNode(bodyStmt, compileContext, bodyIndentLevel, {
+          ...options,
           labelledContinueTarget: null
-        })));
+        }));
       } else {
         _sl().reportUnsupportedLowering(
           compileContext,
@@ -1802,7 +1805,15 @@ function lowerStatementNode(statementNode, compileContext, indentLevel = 1, opti
     }
     const label = labelIdNode ? _sl().findFirstIdentifierValue(labelIdNode) : null;
     if (label) {
-      const target = options.labelTargets && options.labelTargets[label];
+      let target = null;
+      let cur = compileContext ? compileContext._labelTop : null;
+      while (cur) {
+        if (String(cur.label) === String(label)) {
+          target = cur;
+          break;
+        }
+        cur = cur.prev;
+      }
       if (target && target.breakTarget) {
         return [`${indent}goto ${target.breakTarget};`];
       }
@@ -1832,7 +1843,15 @@ function lowerStatementNode(statementNode, compileContext, indentLevel = 1, opti
     }
     const label = labelIdNode ? _sl().findFirstIdentifierValue(labelIdNode) : null;
     if (label) {
-      const target = options.labelTargets && options.labelTargets[label];
+      let target = null;
+      let cur = compileContext ? compileContext._labelTop : null;
+      while (cur) {
+        if (String(cur.label) === String(label)) {
+          target = cur;
+          break;
+        }
+        cur = cur.prev;
+      }
       if (target && target.continueTarget) {
         return [`${indent}goto ${target.continueTarget};`];
       }
@@ -1909,13 +1928,17 @@ function lowerStatementNode(statementNode, compileContext, indentLevel = 1, opti
       const continueTarget = isIterationStatementNode(nestedStmt)
         ? allocateLabelTarget(compileContext, label, 'continue')
         : null;
-      const labelTargets = Object.assign({}, options.labelTargets || {}, {
-        [label]: { breakTarget, continueTarget }
-      });
-      lines.push(...lowerStatementNode(nestedStmt, compileContext, indentLevel, Object.assign({}, options, {
-        labelTargets,
+      const prevLabelTop = compileContext ? compileContext._labelTop : null;
+      if (compileContext) {
+        compileContext._labelTop = { label, breakTarget, continueTarget, prev: prevLabelTop || null };
+      }
+      lines.push(...lowerStatementNode(nestedStmt, compileContext, indentLevel, {
+        ...options,
         labelledContinueTarget: continueTarget
-      })));
+      }));
+      if (compileContext) {
+        compileContext._labelTop = prevLabelTop || null;
+      }
       lines.push(`${indent}${breakTarget}: ;`);
     } else if (label) {
       lines.push(`${indent}${label}: ;`);

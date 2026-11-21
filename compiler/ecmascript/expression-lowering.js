@@ -62,9 +62,9 @@ function lowerIdentifierFromLeftHandSideExpression(node, compileContext = null) 
         }
         return null;
       }
-      let result = segments[0];
+      let result = `${segments[0]}`;
       for (let i = 1; i < segments.length; i++) {
-        result += (i === 1 && segments[0] === 'this') ? '->' + segments[i] : '.' + segments[i];
+        result = `${result}${(i === 1 && segments[0] === 'this') ? '->' : '.'}${segments[i]}`;
       }
       return result;
     }
@@ -1271,7 +1271,8 @@ function lowerInfixExpressionValue(node, compileContext) {
     }
   }
 
-  if (parts.length === 3 && (parts[1] === '||' || parts[1] === '&&') && compileContext) {
+  if (parts.length >= 3 && parts.length % 2 === 1 && (parts[1] === '||' || parts[1] === '&&')
+    && parts.every((p, idx) => idx % 2 === 0 || p === parts[1]) && compileContext) {
     if (!Array.isArray(compileContext._preludeStatements)) {
       compileContext._preludeStatements = [];
     }
@@ -1279,20 +1280,30 @@ function lowerInfixExpressionValue(node, compileContext) {
       compileContext._logicalValueTempCount = 0;
     }
 
-    const lhsType = operandNodes[0] ? _el().inferExprType(operandNodes[0], compileContext) : 'any';
-    const lhsCppType = lhsType === 'string'
-      ? 'const char*'
-      : (lhsType === 'number'
-        ? 'double'
-        : (lhsType === 'bool' ? 'int' : 'void*'));
-    const lhsTempName = `__maia_logical_tmp${compileContext._logicalValueTempCount++}`;
-    compileContext._preludeStatements.push(`${lhsCppType} ${lhsTempName} = (${lhsCppType})(${parts[0]});`);
-    const lhsTruthyExpr = lhsType === 'string'
-      ? `(${lhsTempName} != 0 && ${lhsTempName}[0] != '\\0')`
-      : `(${lhsTempName} != 0)`;
-    return parts[1] === '||'
-      ? `((${lhsTruthyExpr}) ? ${lhsTempName} : ${parts[2]})`
-      : `((${lhsTruthyExpr}) ? ${parts[2]} : ${lhsTempName})`;
+    let accExpr = parts[0];
+    let accType = operandNodes[0] ? _el().inferExprType(operandNodes[0], compileContext) : 'any';
+    for (let pi = 1; pi < parts.length; pi += 2) {
+      const rhsIndex = (pi + 1) / 2;
+      const rhsExpr = parts[pi + 1];
+      const rhsType = operandNodes[rhsIndex] ? _el().inferExprType(operandNodes[rhsIndex], compileContext) : 'any';
+      const accCppType = accType === 'string'
+        ? 'const char*'
+        : (accType === 'number'
+          ? 'double'
+          : (accType === 'bool' ? 'int' : 'void*'));
+      const tempName = `__maia_logical_tmp${compileContext._logicalValueTempCount++}`;
+      compileContext._preludeStatements.push(`${accCppType} ${tempName} = (${accCppType})(${accExpr});`);
+      const truthyExpr = accType === 'string'
+        ? `(${tempName} != 0 && ${tempName}[0] != '\\0')`
+        : `(${tempName} != 0)`;
+      accExpr = parts[pi] === '||'
+        ? `((${truthyExpr}) ? ${tempName} : ${rhsExpr})`
+        : `((${truthyExpr}) ? ${rhsExpr} : ${tempName})`;
+      if (accType !== rhsType) {
+        accType = 'any';
+      }
+    }
+    return accExpr;
   }
 
   const hasIntOnlyOperator = parts.some((part, index) => index % 2 === 1 && _el().INT_ONLY_INFIX_OPERATORS.has(part));
@@ -1579,7 +1590,10 @@ function lowerExpressionValue(node, compileContext) {
       return loweredNewCall;
     }
 
-    const computedInfo = _el().extractComputedMemberAccessInfo(node);
+    const memberChildren = (node.children || []);
+    const lastMemberChild = memberChildren.length > 0 ? memberChildren[memberChildren.length - 1] : null;
+    const endsWithBracket = Boolean(lastMemberChild && lastMemberChild.kind === 'terminal' && lastMemberChild.value === ']');
+    const computedInfo = endsWithBracket ? _el().extractComputedMemberAccessInfo(node) : null;
     if (computedInfo) {
       const staticResolved = compileContext
         ? _el().lowerStaticModelToExpression(_el().resolveStaticModelFromExpression(node, node, compileContext))
@@ -1593,11 +1607,11 @@ function lowerExpressionValue(node, compileContext) {
       }
     }
 
-    const memberChildren = (node.children || []);
     // Only attempt path extraction if the memberExpression has property access (a '.' terminal).
     // If it's a simple passthrough (single nonterminal child, no dot), skip to passthrough logic.
     const hasDotAccess = memberChildren.some((c) => c && c.kind === 'terminal' && c.value === '.');
-    const segments = hasDotAccess ? _el().extractPathFromMemberExpression(node, null) : null;
+    const hasBracketAccess = memberChildren.some((c) => c && c.kind === 'terminal' && c.value === '[');
+    const segments = (hasDotAccess && !hasBracketAccess) ? _el().extractPathFromMemberExpression(node, null) : null;
     if (hasDotAccess && !segments && memberChildren.length >= 3 && memberChildren[1] && memberChildren[1].kind === 'terminal' && memberChildren[1].value === '.') {
       const baseExpr = lowerExpressionValue(memberChildren[0], compileContext);
       const propName = _el().findFirstIdentifierValue(memberChildren[2]);
@@ -1658,10 +1672,10 @@ function lowerExpressionValue(node, compileContext) {
         }
         return '0';
       }
-      let result = isThisMember ? segments[0] : _el().lowerIdentifierValue(segments[0], compileContext);
+      let result = `${isThisMember ? segments[0] : _el().lowerIdentifierValue(segments[0], compileContext)}`;
       for (let i = 1; i < segments.length; i++) {
         if (i === 1) {
-          result += isThisMember ? '->' + segments[i] : '.' + segments[i];
+          result = `${result}${isThisMember ? '->' : '.'}${segments[i]}`;
         } else if (segments[i] === 'length') {
           if (compileContext) compileContext.runtimeFallbackHelpersUsed = true;
           result = `__maia_runtime_value_length((void*)(${result}))`;
@@ -1669,7 +1683,7 @@ function lowerExpressionValue(node, compileContext) {
           if (compileContext) compileContext.runtimeFallbackHelpersUsed = true;
           result = `__maia_runtime_value_get_property((void*)(${result}), (void*)${_el().staticStringLiteralCpp(segments[i])})`;
         } else {
-          result += '.' + segments[i];
+          result = `${result}.${segments[i]}`;
         }
       }
       return result;
@@ -1685,7 +1699,11 @@ function lowerExpressionValue(node, compileContext) {
     }
     const directPropertyNode = directPropertyIndex >= 0 ? memberChildren[directPropertyIndex + 1] : null;
     const directPropertyName = directPropertyNode ? _el().findFirstIdentifierValue(directPropertyNode) : null;
-    const baseExpressionNode = directPropertyIndex > 0 ? memberChildren[0] : null;
+    const baseExpressionNode = directPropertyIndex > 0
+      ? (directPropertyIndex === 1
+        ? memberChildren[0]
+        : { kind: 'nonterminal', name: 'memberExpression', children: memberChildren.slice(0, directPropertyIndex) })
+      : null;
     if (directPropertyName && baseExpressionNode) {
       const baseCallExpressionNode = baseExpressionNode.name === 'callExpression'
         ? baseExpressionNode

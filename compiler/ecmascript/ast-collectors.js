@@ -593,7 +593,7 @@ function collectNewExpressionTargetNames(tree) {
       return;
     }
 
-    const ctorName = loweredNewCall.slice('__new__'.length).split('(')[0];
+    const ctorName = loweredNewCall.slice(7).split('(')[0];
     if (ctorName) {
       names.add(ctorName);
     }

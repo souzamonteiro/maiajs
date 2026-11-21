@@ -69,12 +69,8 @@ function lowerImmediateCapturedArrowCall(arrowNode, argExprs, compileContext) {
     if (!argExprs[index]) {
       compileContext.inlineIdentifierExpressions = replacements;
     }
-    let loweredArgument = null;
-    try {
-      loweredArgument = _cl().lowerExpressionValue(argumentNode, compileContext);
-    } finally {
-      compileContext.inlineIdentifierExpressions = previousReplacements;
-    }
+    const loweredArgument = _cl().lowerExpressionValue(argumentNode, compileContext);
+    compileContext.inlineIdentifierExpressions = previousReplacements;
     if (loweredArgument === null) {
       compileContext._preludeStatements.splice(initialPreludeLength);
       return null;
@@ -97,15 +93,12 @@ function lowerImmediateCapturedArrowCall(arrowNode, argExprs, compileContext) {
 
   const previousReplacements = compileContext.inlineIdentifierExpressions;
   compileContext.inlineIdentifierExpressions = replacements;
-  try {
-    const loweredReturn = _cl().lowerExpressionValue(returnExpression, compileContext);
-    if (loweredReturn === null) {
-      compileContext._preludeStatements.splice(initialPreludeLength);
-    }
-    return loweredReturn;
-  } finally {
-    compileContext.inlineIdentifierExpressions = previousReplacements;
+  const loweredReturn = _cl().lowerExpressionValue(returnExpression, compileContext);
+  compileContext.inlineIdentifierExpressions = previousReplacements;
+  if (loweredReturn === null) {
+    compileContext._preludeStatements.splice(initialPreludeLength);
   }
+  return loweredReturn;
 }
 
 function isDirectExpressionStatementCall(callNode, compileContext) {
@@ -165,12 +158,8 @@ function lowerImmediateCapturedArrowBlockCall(arrowNode, argExprs, compileContex
     if (!argExprs[index]) {
       compileContext.inlineIdentifierExpressions = replacements;
     }
-    let loweredArgument = null;
-    try {
-      loweredArgument = _cl().lowerExpressionValue(argumentNode, compileContext);
-    } finally {
-      compileContext.inlineIdentifierExpressions = previousReplacements;
-    }
+    const loweredArgument = _cl().lowerExpressionValue(argumentNode, compileContext);
+    compileContext.inlineIdentifierExpressions = previousReplacements;
     if (loweredArgument === null) {
       return null;
     }
@@ -207,17 +196,14 @@ function lowerImmediateCapturedArrowBlockCall(arrowNode, argExprs, compileContex
   compileContext._staticModelCache = new WeakMap();
   compileContext._consoleConcatExprCache = new WeakMap();
   compileContext._consoleConcatPieceCache = new WeakMap();
-  try {
-    for (const statementNode of _cl().extractStatementsFromScopeContainer(bodyBlock)) {
-      statements.push(..._cl().lowerStatementNode(statementNode, compileContext, 1));
-    }
-  } finally {
-    compileContext.inlineIdentifierExpressions = previousReplacements;
-    compileContext.inlineIdentifierStaticModels = previousStaticModels;
-    compileContext._staticModelCache = previousStaticModelCache;
-    compileContext._consoleConcatExprCache = previousConsoleConcatExprCache;
-    compileContext._consoleConcatPieceCache = previousConsoleConcatPieceCache;
+  for (const statementNode of _cl().extractStatementsFromScopeContainer(bodyBlock)) {
+    statements.push(..._cl().lowerStatementNode(statementNode, compileContext, 1));
   }
+  compileContext.inlineIdentifierExpressions = previousReplacements;
+  compileContext.inlineIdentifierStaticModels = previousStaticModels;
+  compileContext._staticModelCache = previousStaticModelCache;
+  compileContext._consoleConcatExprCache = previousConsoleConcatExprCache;
+  compileContext._consoleConcatPieceCache = previousConsoleConcatPieceCache;
   statements.push('}');
   return statements;
 }
@@ -256,43 +242,7 @@ function lowerStaticCapturedForEachCallbacks(callbackNode, baseModel, loweredBas
   }
   const initialPreludeLength = compileContext._preludeStatements.length;
 
-  try {
-    for (let index = 0; index < baseModel.values.length; index += 1) {
-      const valueExpr = _cl().lowerStaticModelToExpression(baseModel.values[index]);
-      if (valueExpr === null || (parameterNames.length >= 3 && loweredBase === null)) {
-        return null;
-      }
-      const replacements = new Map(previousReplacements || []);
-      if (parameterNames[0]) { replacements.set(parameterNames[0], `(${valueExpr})`); }
-      if (parameterNames[1]) { replacements.set(parameterNames[1], String(index)); }
-      if (parameterNames[2]) { replacements.set(parameterNames[2], `(${loweredBase})`); }
-      compileContext.inlineIdentifierExpressions = replacements;
-      const staticModels = new Map(previousStaticModels || []);
-      if (parameterNames[0]) { staticModels.set(parameterNames[0], baseModel.values[index]); }
-      if (parameterNames[1]) { staticModels.set(parameterNames[1], { kind: 'number', value: index }); }
-      if (parameterNames[2]) { staticModels.set(parameterNames[2], baseModel); }
-      compileContext.inlineIdentifierStaticModels = staticModels;
-      compileContext._staticModelCache = new WeakMap();
-      compileContext._consoleConcatExprCache = new WeakMap();
-      compileContext._consoleConcatPieceCache = new WeakMap();
-
-      const preludeLength = compileContext._preludeStatements.length;
-      if (bodyExpression && !blockNode) {
-        const loweredBody = _cl().lowerExpressionValue(bodyExpression, compileContext);
-        if (loweredBody === null) {
-          return null;
-        }
-        statements.push(...compileContext._preludeStatements.splice(preludeLength));
-        statements.push(`${loweredBody};`);
-      } else {
-        statements.push('{');
-        for (const statementNode of blockStatements) {
-          statements.push(..._cl().lowerStatementNode(statementNode, compileContext, 1));
-        }
-        statements.push('}');
-      }
-    }
-  } finally {
+  const restoreForEachContext = () => {
     compileContext.inlineIdentifierExpressions = previousReplacements;
     compileContext.inlineIdentifierStaticModels = previousStaticModels;
     compileContext._staticModelCache = previousStaticModelCache;
@@ -301,7 +251,51 @@ function lowerStaticCapturedForEachCallbacks(callbackNode, baseModel, loweredBas
     if (compileContext._preludeStatements.length > initialPreludeLength) {
       compileContext._preludeStatements.splice(initialPreludeLength);
     }
+  };
+  for (let index = 0; index < baseModel.values.length; index += 1) {
+    const valueExpr = _cl().lowerStaticModelToExpression(baseModel.values[index]);
+    if (valueExpr === null || (parameterNames.length >= 3 && loweredBase === null)) {
+      restoreForEachContext();
+      return null;
+    }
+    const replacements = new Map();
+    if (previousReplacements) {
+      for (const [k, v] of previousReplacements.entries()) { replacements.set(k, v); }
+    }
+    if (parameterNames[0]) { replacements.set(parameterNames[0], `(${valueExpr})`); }
+    if (parameterNames[1]) { replacements.set(parameterNames[1], String(index)); }
+    if (parameterNames[2]) { replacements.set(parameterNames[2], `(${loweredBase})`); }
+    compileContext.inlineIdentifierExpressions = replacements;
+    const staticModels = new Map();
+    if (previousStaticModels) {
+      for (const [k, v] of previousStaticModels.entries()) { staticModels.set(k, v); }
+    }
+    if (parameterNames[0]) { staticModels.set(parameterNames[0], baseModel.values[index]); }
+    if (parameterNames[1]) { staticModels.set(parameterNames[1], { kind: 'number', value: index }); }
+    if (parameterNames[2]) { staticModels.set(parameterNames[2], baseModel); }
+    compileContext.inlineIdentifierStaticModels = staticModels;
+    compileContext._staticModelCache = new WeakMap();
+    compileContext._consoleConcatExprCache = new WeakMap();
+    compileContext._consoleConcatPieceCache = new WeakMap();
+
+    const preludeLength = compileContext._preludeStatements.length;
+    if (bodyExpression && !blockNode) {
+      const loweredBody = _cl().lowerExpressionValue(bodyExpression, compileContext);
+      if (loweredBody === null) {
+        restoreForEachContext();
+        return null;
+      }
+      statements.push(...compileContext._preludeStatements.splice(preludeLength));
+      statements.push(`${loweredBody};`);
+    } else {
+      statements.push('{');
+      for (const statementNode of blockStatements) {
+        statements.push(..._cl().lowerStatementNode(statementNode, compileContext, 1));
+      }
+      statements.push('}');
+    }
   }
+  restoreForEachContext();
 
   return statements;
 }
@@ -485,13 +479,14 @@ function lowerCallExpressionValue(node, compileContext) {
   const lambdaBindingState = _cl().getLambdaBindingStateAtCallNode(node, pathSegments, compileContext);
   let droppedJsRuntimeMethodCall = false;
 
-  const isCapturedOuterCallable = Boolean(
-    compileContext
+  let isCapturedOuterCallable = false;
+  if (compileContext
     && compileContext.hasLambdaCapturePayload
     && Array.isArray(pathSegments)
-    && pathSegments.length === 1
-    && /^__(?:cap|cell)_/.test(String(_cl().lowerIdentifierValue(pathSegments[0], compileContext) || ''))
-  );
+    && pathSegments.length === 1) {
+    const outerTargetExpr = _cl().lowerIdentifierValue(pathSegments[0], compileContext) || '';
+    isCapturedOuterCallable = /^__(?:cap|cell)_/.test(String(outerTargetExpr));
+  }
   if (Array.isArray(pathSegments) && pathSegments.length === 1 && !isCapturedOuterCallable) {
     loweredCall = lowerImmediateCapturedArrowCall(
       _cl().resolveCallableNodeFromExpression(memberExprNode, compileContext),
@@ -770,6 +765,9 @@ function lowerCallExpressionValue(node, compileContext) {
               if (mName === 'add') loweredCall = `__maia_set_add((void*)(${resolvedObj}), (long)(${a0}))`;
               else if (mName === 'has') loweredCall = `__maia_set_has((void*)(${resolvedObj}), (long)(${a0}))`;
               else if (mName === 'delete') loweredCall = `__maia_set_delete((void*)(${resolvedObj}), (long)(${a0}))`;
+              else if (mName === 'values' && argExprs.length === 0) loweredCall = `__maia_collection_values((void*)(${resolvedObj}))`;
+              else if (mName === 'keys' && argExprs.length === 0) loweredCall = `__maia_collection_keys((void*)(${resolvedObj}))`;
+              else if (mName === 'entries' && argExprs.length === 0) loweredCall = `__maia_collection_entries((void*)(${resolvedObj}))`;
             } else if (instType === 'Map' || instType === 'WeakMap') {
               compileContext.runtimeFallbackHelpersUsed = true;
               const a0 = argExprs.length >= 1 ? (_cl().lowerExpressionValue(argExprs[0], compileContext) || '0') : '0';
@@ -779,6 +777,9 @@ function lowerCallExpressionValue(node, compileContext) {
               else if (mName === 'has') loweredCall = `__maia_map_has((void*)(${resolvedObj}), (long)(${a0}))`;
               else if (mName === 'delete') loweredCall = `__maia_map_delete((void*)(${resolvedObj}), (long)(${a0}))`;
               else if (mName === 'forEach') loweredCall = `__maia_map_forEach((void*)(${resolvedObj}), (void*)(${a0}))`;
+              else if (mName === 'values' && argExprs.length === 0) loweredCall = `__maia_collection_values((void*)(${resolvedObj}))`;
+              else if (mName === 'keys' && argExprs.length === 0) loweredCall = `__maia_collection_keys((void*)(${resolvedObj}))`;
+              else if (mName === 'entries' && argExprs.length === 0) loweredCall = `__maia_collection_entries((void*)(${resolvedObj}))`;
             }
           }
         }
@@ -801,18 +802,18 @@ function lowerCallExpressionValue(node, compileContext) {
         } else {
           const prototypeMethodSymbol = _cl().findPrototypeMethodSymbolForInstanceType(wrapperClassName, methodName, compileContext);
           if (prototypeMethodSymbol) {
-            loweredCall = `${prototypeMethodSymbol}(${loweredBase}${args && args.trim() ? `, ${args}` : ''})`;
+            loweredCall = `${prototypeMethodSymbol}(${loweredBase}${args && args.trim().length > 0 ? `, ${args}` : ''})`;
           } else {
             const methodOwnerType = _cl().findClassMethodOwnerType(wrapperClassName, methodName, compileContext) || wrapperClassName;
             if (!(methodOwnerType === 'Promise' && compileContext && compileContext.promisePlan && compileContext.promisePlan.enabled)) {
-              loweredCall = `${_cl().getClassMethodWrapperName(methodOwnerType, methodName)}(&${loweredBase}${args && args.trim() ? `, ${args}` : ''})`;
+              loweredCall = `${_cl().getClassMethodWrapperName(methodOwnerType, methodName)}(&${loweredBase}${args && args.trim().length > 0 ? `, ${args}` : ''})`;
             }
           }
         }
       } else {
         const enclosingClassName = _cl().findEnclosingClassNameAtNode(node, compileContext);
         if (enclosingClassName) {
-          loweredCall = `${_cl().getClassMethodWrapperName(enclosingClassName, methodName)}(self${args && args.trim() ? `, ${args}` : ''})`;
+          loweredCall = `${_cl().getClassMethodWrapperName(enclosingClassName, methodName)}(self${args && args.trim().length > 0 ? `, ${args}` : ''})`;
         } else {
           _cl().reportUnsupportedLowering(
             compileContext,

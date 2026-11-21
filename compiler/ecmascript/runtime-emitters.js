@@ -1032,7 +1032,8 @@ function emitLambdaRuntimeFallbackCpp(tree) {
     return a.captureCount - b.captureCount;
   })) {
     const hookName = _deps().getLambdaRuntimeHookName(signature.arity, signature.captureCount, false);
-    const functionId = _deps().getLambdaRuntimeFunctionId(signature.arity, signature.captureCount, false);
+    let functionId = 0;
+    functionId = _deps().getLambdaRuntimeFunctionId(signature.arity, signature.captureCount, false);
     const params = [];
     for (let i = 1; i <= signature.captureCount; i += 1) {
       params.push(`int c${i}`);
@@ -1042,7 +1043,8 @@ function emitLambdaRuntimeFallbackCpp(tree) {
       if (signature.captureCount > 4) {
         lines.push(`  int extra_captures[${signature.captureCount - 4}];`);
         for (let i = 5; i <= signature.captureCount; i += 1) {
-          lines.push(`  extra_captures[${i - 5}] = c${i};`);
+          const extraIdx = Number(i - 5);
+          lines.push(`  extra_captures[${extraIdx}] = c${i};`);
         }
         lines.push(`  return __maia_runtime_alloc_lambda_value(${functionId}, ${signature.arity}, 0, ${signature.captureCount}, ${signature.captureCount >= 1 ? 'c1' : '0'}, ${signature.captureCount >= 2 ? 'c2' : '0'}, ${signature.captureCount >= 3 ? 'c3' : '0'}, ${signature.captureCount >= 4 ? 'c4' : '0'}, ${signature.captureCount - 4}, extra_captures);`);
         lines.push('}');
@@ -1066,7 +1068,8 @@ function emitLambdaRuntimeFallbackCpp(tree) {
     return a.captureCount - b.captureCount;
   })) {
     const hookName = _deps().getLambdaRuntimeHookName(signature.arity, signature.captureCount, true);
-    const functionId = _deps().getLambdaRuntimeFunctionId(signature.arity, signature.captureCount, true);
+    let functionId = 0;
+    functionId = _deps().getLambdaRuntimeFunctionId(signature.arity, signature.captureCount, true);
     const params = [];
     for (let i = 1; i <= signature.captureCount; i += 1) {
       params.push(`int c${i}`);
@@ -1076,7 +1079,8 @@ function emitLambdaRuntimeFallbackCpp(tree) {
       if (signature.captureCount > 4) {
         lines.push(`  int extra_captures[${signature.captureCount - 4}];`);
         for (let i = 5; i <= signature.captureCount; i += 1) {
-          lines.push(`  extra_captures[${i - 5}] = c${i};`);
+          const extraIdx = Number(i - 5);
+          lines.push(`  extra_captures[${extraIdx}] = c${i};`);
         }
         lines.push(`  return __maia_runtime_alloc_lambda_value(${functionId}, ${signature.arity}, 1, ${signature.captureCount}, ${signature.captureCount >= 1 ? 'c1' : '0'}, ${signature.captureCount >= 2 ? 'c2' : '0'}, ${signature.captureCount >= 3 ? 'c3' : '0'}, ${signature.captureCount >= 4 ? 'c4' : '0'}, ${signature.captureCount - 4}, extra_captures);`);
         lines.push('}');

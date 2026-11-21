@@ -1083,52 +1083,53 @@ function emitConsoleConcatHelpersCpp(tree, compileContext) {
   ].join('\n');
 }
 
+function getHostReturnType(fn, compileContext) {
+  if (fn === '__Object__getOwnPropertyDescriptors' || fn === '__Object__values' || fn === '__Object__entries' || fn === '__Reflect__ownKeys') {
+    return 'void*';
+  }
+  if (fn === '__str__padStart' || fn === '__str__padEnd') {
+    return 'const char*';
+  }
+  if (fn === '__new__Error') {
+    return 'const char*';
+  }
+  if (fn === '__new__WeakMap') {
+    return 'void*';
+  }
+  if (fn === '__Symbol') {
+    return 'void*';
+  }
+  if (/__reduce(?:Right)?$/.test(fn)) {
+    return 'double';
+  }
+  if (/__(map|filter|find|pop|shift)$/.test(fn)) {
+    return 'void*';
+  }
+  if (/__(indexOf|lastIndexOf|findIndex)$/.test(fn)) {
+    return 'int';
+  }
+  if (/__includes$/.test(fn) || fn === '__Array__isArray' || fn === '__Number__isInteger' || fn === '__Object__prototype__hasOwnProperty__call') {
+    return 'int';
+  }
+  if (fn === '__Math__min' || fn === '__Math__max') {
+    return 'double';
+  }
+  if (fn === '__Number') {
+    return 'int';
+  }
+  if (fn === '__String' || fn === '__String__fromCharCode' || fn === '__JSON__stringify') {
+    return 'const char*';
+  }
+  if (compileContext && compileContext._usedAsValueHosts && compileContext._usedAsValueHosts.has(fn)) {
+    return 'int';
+  }
+  return 'void';
+}
+
 function generateCpp(inputPath, tree, hostCalls, compileContext) {
   const signatures = _cg().profileStep('_cg().collectHostSignatures', () => _cg().collectHostSignatures(tree, compileContext));
   const hostConstructorSymbols = _cg().profileStep('_cg().collectHostConstructorSymbols', () => _cg().collectHostConstructorSymbols(tree, compileContext));
   const hostDeclMap = new Map();
-  const getHostReturnType = (fn) => {
-    if (fn === '__Object__getOwnPropertyDescriptors' || fn === '__Object__values' || fn === '__Object__entries' || fn === '__Reflect__ownKeys') {
-      return 'void*';
-    }
-    if (fn === '__str__padStart' || fn === '__str__padEnd') {
-      return 'const char*';
-    }
-    if (fn === '__new__Error') {
-      return 'const char*';
-    }
-    if (fn === '__new__WeakMap') {
-      return 'void*';
-    }
-    if (fn === '__Symbol') {
-      return 'void*';
-    }
-    if (/__reduce(?:Right)?$/.test(fn)) {
-      return 'double';
-    }
-    if (/__(map|filter|find|pop|shift)$/.test(fn)) {
-      return 'void*';
-    }
-    if (/__(indexOf|lastIndexOf|findIndex)$/.test(fn)) {
-      return 'int';
-    }
-    if (/__includes$/.test(fn) || fn === '__Array__isArray' || fn === '__Number__isInteger' || fn === '__Object__prototype__hasOwnProperty__call') {
-      return 'int';
-    }
-    if (fn === '__Math__min' || fn === '__Math__max') {
-      return 'double';
-    }
-    if (fn === '__Number') {
-      return 'int';
-    }
-    if (fn === '__String' || fn === '__String__fromCharCode' || fn === '__JSON__stringify') {
-      return 'const char*';
-    }
-    if (compileContext && compileContext._usedAsValueHosts && compileContext._usedAsValueHosts.has(fn)) {
-      return 'int';
-    }
-    return 'void';
-  };
   Array.from(signatures.entries())
     .forEach(([fn, argTypes]) => {
       if (fn === '__Reflect' || fn === '__maia_this_ptr' || fn === '__const' || fn === '__let') {
@@ -1149,14 +1150,14 @@ function generateCpp(inputPath, tree, hostCalls, compileContext) {
       }
 
       const cppArgs = argTypes.length === 0 ? 'void' : argTypes.map(_cg().cppArgType).join(', ');
-      hostDeclMap.set(fn, `extern ${getHostReturnType(fn)} ${fn}(${cppArgs});`);
+      hostDeclMap.set(fn, `extern ${getHostReturnType(fn, compileContext)} ${fn}(${cppArgs});`);
     });
   for (const ctorSymbol of hostConstructorSymbols) {
     if (!hostDeclMap.has(ctorSymbol)) {
       const ctorArgs = ctorSymbol === '__new__WeakMap'
         ? 'void'
         : (ctorSymbol === '__new__Error' ? 'const char*' : 'void');
-      hostDeclMap.set(ctorSymbol, `extern ${getHostReturnType(ctorSymbol)} ${ctorSymbol}(${ctorArgs});`);
+      hostDeclMap.set(ctorSymbol, `extern ${getHostReturnType(ctorSymbol, compileContext)} ${ctorSymbol}(${ctorArgs});`);
     }
   }
 

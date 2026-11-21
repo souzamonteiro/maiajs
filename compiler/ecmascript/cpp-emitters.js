@@ -640,7 +640,7 @@ function emitTopLevelClassDefinitions(tree, compileContext) {
     const methodEntries = _ce().extractClassMethodEntries(classDeclaration);
 
     const classBodyLines = [];
-    const wrapperLines = [];
+    let wrapperLines = [];
     const inferredFieldNames = new Set();
     let constructorSuperArgs = null;
     if (methodEntries.length === 0) {
@@ -758,14 +758,16 @@ function emitTopLevelClassDefinitions(tree, compileContext) {
     if (!hasConstructor) {
       const initWrapperName = getClassInitWrapperName(className);
       const initWrapperMangledName = getClassInitWrapperMangledName(className, 0);
+      const defaultCtorLines = [];
       if (heritageName) {
-        wrapperLines.unshift(`void ${initWrapperName}(${className}* self) {`);
-        wrapperLines.splice(1, 0, `  ${getClassInitWrapperMangledName(heritageName, 0)}((${heritageName}*)self);`);
-        wrapperLines.splice(2, 0, '}');
+        defaultCtorLines.push(`void ${initWrapperName}(${className}* self) {`);
+        defaultCtorLines.push(`  ${getClassInitWrapperMangledName(heritageName, 0)}((${heritageName}*)self);`);
+        defaultCtorLines.push('}');
       } else {
-        wrapperLines.unshift(`void ${initWrapperName}(${className}* self) {`);
-        wrapperLines.splice(1, 0, '}');
+        defaultCtorLines.push(`void ${initWrapperName}(${className}* self) {`);
+        defaultCtorLines.push('}');
       }
+      wrapperLines = [...defaultCtorLines, ...wrapperLines];
       wrapperLines.push(`void ${initWrapperMangledName}(${className}* self) {`);
       wrapperLines.push(`  ${initWrapperName}(self);`);
       wrapperLines.push('}');

@@ -486,7 +486,7 @@ function resolveStaticModelFromExpression(expressionNode, targetNode, compileCon
           : baseModel.values;
         let accModel = hasInitialValue ? initialModel : values[0];
         for (let index = hasInitialValue ? 0 : 1; index < values.length; index += 1) {
-          const scopeModels = new Map(callbackCaptureModels);
+          const scopeModels = cloneStaticModelMap(callbackCaptureModels);
           if (callbackParams[0]) {
             scopeModels.set(callbackParams[0], accModel);
           }
@@ -626,7 +626,8 @@ function lowerStaticModelToRuntimeExpression(model) {
     if (values && values.length <= 4) {
       const loweredValues = values.map((value) => lowerStaticModelToExpression(value));
       if (loweredValues.every((value) => value !== null)) {
-        return `__maia_arr_literal${values.length}(${loweredValues.map((value) => `(long)(${value})`).join(', ')})`;
+        const arrLen = Number(values.length);
+        return `__maia_arr_literal${arrLen}(${loweredValues.map((value) => `(long)(${value})`).join(', ')})`;
       }
     }
     return `__maia_runtime_alloc_value(2, ${model.length || 0}, 0, 0)`;
@@ -781,6 +782,16 @@ function applyStaticStringMethodModel(baseModel, methodName, argumentModels) {
   return null;
 }
 
+function cloneStaticModelMap(sourceMap) {
+  const copy = new Map();
+  if (sourceMap) {
+    for (const [k, v] of sourceMap.entries()) {
+      copy.set(k, v);
+    }
+  }
+  return copy;
+}
+
 function applyStaticArrayCallbackModel(baseModel, methodName, argExprs, targetNode, compileContext, seenBindings) {
   if (!baseModel || baseModel.kind !== 'array' || !Array.isArray(baseModel.values) || !Array.isArray(argExprs) || argExprs.length < 1) {
     return null;
@@ -802,7 +813,7 @@ function applyStaticArrayCallbackModel(baseModel, methodName, argExprs, targetNo
   if (methodName === 'map') {
     const mappedValues = [];
     for (let index = 0; index < baseModel.values.length; index += 1) {
-      const scopeModels = new Map(callbackCaptureModels);
+      const scopeModels = cloneStaticModelMap(callbackCaptureModels);
       if (callbackParams[0]) { scopeModels.set(callbackParams[0], baseModel.values[index]); }
       if (callbackParams[1]) { scopeModels.set(callbackParams[1], { kind: 'number', value: index }); }
       if (callbackParams[2]) { scopeModels.set(callbackParams[2], baseModel); }
@@ -818,7 +829,7 @@ function applyStaticArrayCallbackModel(baseModel, methodName, argExprs, targetNo
   if (methodName === 'filter') {
     const filteredValues = [];
     for (let index = 0; index < baseModel.values.length; index += 1) {
-      const scopeModels = new Map(callbackCaptureModels);
+      const scopeModels = cloneStaticModelMap(callbackCaptureModels);
       if (callbackParams[0]) { scopeModels.set(callbackParams[0], baseModel.values[index]); }
       if (callbackParams[1]) { scopeModels.set(callbackParams[1], { kind: 'number', value: index }); }
       if (callbackParams[2]) { scopeModels.set(callbackParams[2], baseModel); }
@@ -840,7 +851,7 @@ function applyStaticArrayCallbackModel(baseModel, methodName, argExprs, targetNo
     let matchedIndex = -1;
     let everyMatches = true;
     for (let index = 0; index < baseModel.values.length; index += 1) {
-      const scopeModels = new Map(callbackCaptureModels);
+      const scopeModels = cloneStaticModelMap(callbackCaptureModels);
       if (callbackParams[0]) { scopeModels.set(callbackParams[0], baseModel.values[index]); }
       if (callbackParams[1]) { scopeModels.set(callbackParams[1], { kind: 'number', value: index }); }
       if (callbackParams[2]) { scopeModels.set(callbackParams[2], baseModel); }
@@ -885,7 +896,7 @@ function applyStaticArrayCallbackModel(baseModel, methodName, argExprs, targetNo
       return null;
     }
     for (let index = hasInitialValue ? 0 : 1; index < values.length; index += 1) {
-      const scopeModels = new Map(callbackCaptureModels);
+      const scopeModels = cloneStaticModelMap(callbackCaptureModels);
       if (callbackParams[0]) { scopeModels.set(callbackParams[0], accModel); }
       if (callbackParams[1]) { scopeModels.set(callbackParams[1], values[index]); }
       if (callbackParams[2]) {
@@ -959,7 +970,7 @@ function applyStaticArrowCallModel(arrowNode, argExprs, targetNode, compileConte
   if (!captureModels) {
     return null;
   }
-  const scopeModels = new Map(captureModels);
+  const scopeModels = cloneStaticModelMap(captureModels);
   for (let index = 0; index < parameterNames.length; index += 1) {
     const argumentModel = resolveStaticModelFromExpression(
       argExprs[index],
@@ -981,13 +992,22 @@ function resolveStaticModelFromCallChainSuffix(callExpressionNode, argsNode, ini
   }
 
   const children = callExpressionNode.children || [];
-  const firstArgsIndex = argsNode ? children.indexOf(argsNode) : -1;
+  let firstArgsIndex = -1;
+  if (argsNode) {
+    for (let ci = 0; ci < children.length; ci += 1) {
+      if (children[ci] === argsNode) {
+        firstArgsIndex = ci;
+        break;
+      }
+    }
+  }
   if (firstArgsIndex < 0) {
     return initialModel;
   }
 
   let currentModel = initialModel;
-  for (let i = firstArgsIndex + 1; i < children.length; i += 1) {
+  let i = 0;
+  for (i = firstArgsIndex + 1; i < children.length; i += 1) {
     const child = children[i];
     if (!child || child.kind !== 'terminal' || child.value !== '.') {
       continue;
@@ -1126,21 +1146,22 @@ function resolveCallableNodeFromExpression(expressionNode, compileContext) {
   }
   if (compileContext.topLevelArrowFunctionSymbols) {
     for (const [arrowNode, name] of compileContext.topLevelArrowFunctionSymbols.entries()) {
-      if (name === bindingName) {
+      if (name && name.trim() === bindingName.trim()) {
         return arrowNode;
       }
     }
   }
 
   for (const functionNode of _sm().collectTopLevelFunctionDeclarations(compileContext.tree)) {
-    if (_sm().extractFunctionDeclarationName(functionNode) === bindingName) {
+    const fnDeclName = _sm().extractFunctionDeclarationName(functionNode);
+    if (fnDeclName && fnDeclName.trim() === bindingName.trim()) {
       return functionNode;
     }
   }
 
   if (compileContext.topLevelFunctionExpressionSymbols) {
     for (const [functionNode, name] of compileContext.topLevelFunctionExpressionSymbols.entries()) {
-      if (name === bindingName) {
+      if (name && name.trim() === bindingName.trim()) {
         return functionNode;
       }
     }
@@ -1151,7 +1172,17 @@ function resolveCallableNodeFromExpression(expressionNode, compileContext) {
 function resolveFlatStaticPrimitiveModel(expressionNode) {
   const flattenedText = _sm().flattenNodeText(expressionNode);
   if (new RegExp("^(?:'(?:\\\\.|[^'\\\\])*'|\"(?:\\\\.|[^\"\\\\])*\")$").test(flattenedText)) {
-    const normalized = _sm().normalizeJsStringLiteralForCpp(String(flattenedText || ''));
+    let rawLiteralText = flattenedText;
+    let stringTerminal = null;
+    _sm().walk(expressionNode, (n) => {
+      if (!stringTerminal && n && n.kind === 'terminal' && n.token === 'StringLiteral') {
+        stringTerminal = n;
+      }
+    });
+    if (stringTerminal && typeof stringTerminal.value === 'string') {
+      rawLiteralText = stringTerminal.value;
+    }
+    const normalized = _sm().normalizeJsStringLiteralForCpp(String(rawLiteralText || ''));
     if (!normalized) {
       return { kind: 'string', value: '' };
     }
@@ -1346,7 +1377,7 @@ function analyzeStaticPromiseThenChain(callExpressionNode, scopeModels, compileC
       return null;
     }
 
-    const callbackScopeModels = new Map(scopeModels || []);
+    const callbackScopeModels = cloneStaticModelMap(scopeModels);
     if (callbackParams[0]) {
       callbackScopeModels.set(callbackParams[0], currentValueModel);
     }
@@ -1486,10 +1517,11 @@ function evaluateStaticExpressionModel(expressionNode, scopeModels, compileConte
   }
 
   const infixChildren = current.children || [];
+  const nonterminalInfixParts = infixChildren.filter((child) => child && child.kind === 'nonterminal');
   if ((current.name === 'equalityExpression' || current.name === 'multiplicativeExpression' || current.name === 'additiveExpression')
-    && infixChildren.filter((child) => child && child.kind === 'nonterminal').length === 1) {
+    && nonterminalInfixParts.length === 1) {
     return evaluateStaticExpressionModel(
-      infixChildren.find((child) => child && child.kind === 'nonterminal'),
+      nonterminalInfixParts[0],
       scopeModels,
       compileContext
     );
@@ -1501,7 +1533,15 @@ function evaluateStaticExpressionModel(expressionNode, scopeModels, compileConte
       const lhs = evaluateStaticExpressionModel(parts[0], scopeModels, compileContext);
       const rhs = evaluateStaticExpressionModel(parts[1], scopeModels, compileContext);
       if (lhs && rhs) {
-        return { kind: 'bool', value: JSON.stringify(lhs) === JSON.stringify(rhs) ? 1 : 0 };
+        let same = false;
+        if (lhs.kind === rhs.kind) {
+          if (lhs.kind === 'number' || lhs.kind === 'bool') {
+            same = Number(lhs.value) === Number(rhs.value);
+          } else if (lhs.kind === 'string') {
+            same = `${lhs.value}` === `${rhs.value}`;
+          }
+        }
+        return { kind: 'bool', value: same ? 1 : 0 };
       }
     }
   }

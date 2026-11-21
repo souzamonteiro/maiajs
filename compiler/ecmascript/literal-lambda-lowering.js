@@ -45,6 +45,17 @@ function collectConsoleConcatExpressionPieces(node, out, compileContext) {
   return true;
 }
 
+function hoistConsolePiece(cppType, expr, canHoistConsolePiece, compileContext) {
+  if (!canHoistConsolePiece) {
+    return `${expr}`;
+  }
+  const nextTempIdx = Number(compileContext._consoleValueTempCount || 0);
+  compileContext._consoleValueTempCount = nextTempIdx + 1;
+  const tempName = `__maia_console_value_tmp${nextTempIdx}`;
+  compileContext._preludeStatements.push(`${cppType} ${tempName} = ${expr};`);
+  return tempName;
+}
+
 function lowerConsoleConcatPieceAsCString(pieceNode, compileContext) {
   if (compileContext && pieceNode && typeof pieceNode === 'object') {
     if (!compileContext._consoleConcatPieceCache) {
@@ -191,22 +202,8 @@ function lowerConsoleConcatPieceAsCString(pieceNode, compileContext) {
     && !new RegExp("^\"(?:[^\"\\\\]|\\\\.)*\"$").test(lowered)
     && !new RegExp("^(?:-?\\d+(?:\\.\\d+)?|true|false|nullptr|[A-Za-z_][A-Za-z0-9_]*)$").test(lowered);
 
-  const hoistConsolePiece = (cppType, expr) => {
-    if (!canHoistConsolePiece) {
-      return expr;
-    }
-    const nextTempIdx = compileContext._consoleValueTempCount || 0;
-    compileContext._consoleValueTempCount = nextTempIdx + 1;
-    const tempName = `__maia_console_value_tmp${nextTempIdx}`;
-    compileContext._preludeStatements.push(`${cppType} ${tempName} = ${expr};`);
-    return tempName;
-  };
-
-  if (/^__(?:maia_set_has|maia_map_has)\(/.test(String(lowered || '').trim())) {
-    pieceType = 'bool';
-  }
   if (pieceType === 'string') {
-    const safeExpr = hoistConsolePiece('const char*', `(const char*)(${lowered})`);
+    const safeExpr = hoistConsolePiece('const char*', `(const char*)(${lowered})`, canHoistConsolePiece, compileContext);
     const loweredPiece = `__maia_console_to_cstr_string(${safeExpr})`;
     if (compileContext && pieceNode && typeof pieceNode === 'object') {
       compileContext._consoleConcatPieceCache.set(pieceNode, loweredPiece);
@@ -221,7 +218,7 @@ function lowerConsoleConcatPieceAsCString(pieceNode, compileContext) {
       }
       return loweredPiece;
     }
-    const safeExpr = hoistConsolePiece('int', `(int)(${lowered})`);
+    const safeExpr = hoistConsolePiece('int', `(int)(${lowered})`, canHoistConsolePiece, compileContext);
     const loweredPiece = `__maia_console_to_cstr_bool((int)(${safeExpr}))`;
     if (compileContext && pieceNode && typeof pieceNode === 'object') {
       compileContext._consoleConcatPieceCache.set(pieceNode, loweredPiece);
@@ -229,14 +226,14 @@ function lowerConsoleConcatPieceAsCString(pieceNode, compileContext) {
     return loweredPiece;
   }
   if (pieceType === 'number') {
-    const safeExpr = hoistConsolePiece('double', `(double)(${lowered})`);
+    const safeExpr = hoistConsolePiece('double', `(double)(${lowered})`, canHoistConsolePiece, compileContext);
     const loweredPiece = `__maia_console_to_cstr_number((double)(${safeExpr}))`;
     if (compileContext && pieceNode && typeof pieceNode === 'object') {
       compileContext._consoleConcatPieceCache.set(pieceNode, loweredPiece);
     }
     return loweredPiece;
   }
-  const safeExpr = hoistConsolePiece('void*', `(void*)(${lowered})`);
+  const safeExpr = hoistConsolePiece('void*', `(void*)(${lowered})`, canHoistConsolePiece, compileContext);
   const loweredPiece = `__maia_console_to_cstr_ptr((void*)(${safeExpr}))`;
   if (compileContext && pieceNode && typeof pieceNode === 'object') {
     compileContext._consoleConcatPieceCache.set(pieceNode, loweredPiece);
@@ -1577,7 +1574,7 @@ function lowerArrowFunctionValue(arrowNode, isAsync = false, compileContext = nu
   }
 
   const params = extractLambdaParameterNames(arrowNode);
-  const arity = params.length;
+  const arity = Number(params.length);
   const captures = collectLambdaCaptureNames(arrowNode, compileContext);
   const hookName = getLambdaRuntimeHookName(arity, captures.length, isAsync);
   let hookCall;
