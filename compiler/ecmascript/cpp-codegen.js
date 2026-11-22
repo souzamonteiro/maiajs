@@ -1317,6 +1317,12 @@ function generateCpp(inputPath, tree, hostCalls, compileContext) {
         if (mName === 'trim' && maxArgs === 0) {
           return 'static const char* __maia_js_trim(void* raw) {\n  const char* s = (const char*)raw;\n  if (!s) { return ""; }\n  int len = 0;\n  while (s[len]) { len++; }\n  int start = 0;\n  while (start < len && (s[start] == \' \' || s[start] == \'\\t\' || s[start] == \'\\n\' || s[start] == \'\\r\')) { start++; }\n  int end = len;\n  while (end > start && (s[end - 1] == \' \' || s[end - 1] == \'\\t\' || s[end - 1] == \'\\n\' || s[end - 1] == \'\\r\')) { end--; }\n  int out_len = end - start;\n  char* out = new char[out_len + 1];\n  int i = 0;\n  for (i = 0; i < out_len; i++) { out[i] = s[start + i]; }\n  out[out_len] = 0;\n  return out;\n}\n';
         }
+        if (mName === 'toUpperCase' && maxArgs === 0) {
+          return 'static const char* __maia_js_toUpperCase(void* raw) {\n  const char* s = (const char*)raw;\n  if (!s) { return ""; }\n  int len = 0;\n  while (s[len]) { len++; }\n  char* out = new char[len + 1];\n  int i = 0;\n  for (i = 0; i < len; i++) { char c = s[i]; out[i] = (c >= \'a\' && c <= \'z\') ? (char)(c - 32) : c; }\n  out[len] = 0;\n  return out;\n}\n';
+        }
+        if (mName === 'toLowerCase' && maxArgs === 0) {
+          return 'static const char* __maia_js_toLowerCase(void* raw) {\n  const char* s = (const char*)raw;\n  if (!s) { return ""; }\n  int len = 0;\n  while (s[len]) { len++; }\n  char* out = new char[len + 1];\n  int i = 0;\n  for (i = 0; i < len; i++) { char c = s[i]; out[i] = (c >= \'A\' && c <= \'Z\') ? (char)(c + 32) : c; }\n  out[len] = 0;\n  return out;\n}\n';
+        }
         const isStrRet = mName === 'trim' || mName === 'trimStart' || mName === 'trimEnd' || mName === 'toLowerCase' || mName === 'toUpperCase' || mName === 'charAt' || mName === 'repeat' || mName === 'padStart' || mName === 'padEnd' || mName === 'replaceAll';
         const retType = isStrRet ? 'const char*' : 'void*';
         const params = ['void*', ...Array.from({ length: maxArgs }, () => 'long')].join(', ');

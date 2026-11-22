@@ -295,6 +295,19 @@ function emitSharedRuntimeFallbackHelpersCpp(tree, compileContext = null) {
     '  }',
     '  return 1;',
     '}',
+    'static int __maia_str_startsWith_at(const char* s, const char* prefix, int pos) {',
+    '  if (!s || !prefix) { return 0; }',
+    '  int slen = 0;',
+    '  while (s[slen]) { slen++; }',
+    '  if (pos < 0) { pos = 0; }',
+    '  if (pos > slen) { pos = slen; }',
+    '  int i = 0;',
+    '  while (prefix[i]) {',
+    '    if (pos + i >= slen || s[pos + i] != prefix[i]) { return 0; }',
+    '    i++;',
+    '  }',
+    '  return 1;',
+    '}',
     'static int __maia_str_endsWith(const char* s, const char* suffix) {',
     '  if (!s || !suffix) { return 0; }',
     '  int slen = 0;',
@@ -307,6 +320,58 @@ function emitSharedRuntimeFallbackHelpersCpp(tree, compileContext = null) {
     '    if (s[slen - plen + i] != suffix[i]) { return 0; }',
     '  }',
     '  return 1;',
+    '}',
+    'static int __maia_str_endsWith_at(const char* s, const char* suffix, int end_pos) {',
+    '  if (!s || !suffix) { return 0; }',
+    '  int slen = 0;',
+    '  while (s[slen]) { slen++; }',
+    '  if (end_pos < 0) { end_pos = 0; }',
+    '  if (end_pos > slen) { end_pos = slen; }',
+    '  int plen = 0;',
+    '  while (suffix[plen]) { plen++; }',
+    '  if (plen > end_pos) { return 0; }',
+    '  int i = 0;',
+    '  for (i = 0; i < plen; i++) {',
+    '    if (s[end_pos - plen + i] != suffix[i]) { return 0; }',
+    '  }',
+    '  return 1;',
+    '}',
+    'static int __maia_str_indexOf(const char* s, const char* sub, int pos) {',
+    '  if (!s || !sub) { return -1; }',
+    '  int slen = 0;',
+    '  while (s[slen]) { slen++; }',
+    '  int plen = 0;',
+    '  while (sub[plen]) { plen++; }',
+    '  if (pos < 0) { pos = 0; }',
+    '  if (pos > slen) { return plen == 0 ? slen : -1; }',
+    '  if (plen == 0) { return pos; }',
+    '  int i = 0;',
+    '  for (i = pos; i + plen <= slen; i++) {',
+    '    int j = 0;',
+    '    while (j < plen && s[i + j] == sub[j]) { j++; }',
+    '    if (j == plen) { return i; }',
+    '  }',
+    '  return -1;',
+    '}',
+    'static int __maia_str_lastIndexOf(const char* s, const char* sub, int pos, int has_pos) {',
+    '  if (!s || !sub) { return -1; }',
+    '  int slen = 0;',
+    '  while (s[slen]) { slen++; }',
+    '  int plen = 0;',
+    '  while (sub[plen]) { plen++; }',
+    '  int max_i = slen - plen;',
+    '  if (max_i < 0) { return -1; }',
+    '  int start = has_pos ? pos : max_i;',
+    '  if (start > max_i) { start = max_i; }',
+    '  if (start < 0) { start = 0; }',
+    '  if (plen == 0) { return has_pos ? (pos < 0 ? 0 : (pos > slen ? slen : pos)) : slen; }',
+    '  int i = 0;',
+    '  for (i = start; i >= 0; i--) {',
+    '    int j = 0;',
+    '    while (j < plen && s[i + j] == sub[j]) { j++; }',
+    '    if (j == plen) { return i; }',
+    '  }',
+    '  return -1;',
     '}',
     'static int __maia_dyn_includes(void* target, long item) {',
     '  if (!target || ((unsigned long)target) < 1024) { return 0; }',
@@ -1054,10 +1119,14 @@ function emitLambdaRuntimeFallbackCpp(tree) {
       lines.push('}');
       continue;
     }
-    for (let i = 1; i <= signature.captureCount; i += 1) {
+    let arityVal = 0;
+    arityVal = signature.arity;
+    let capCount = 0;
+    capCount = signature.captureCount;
+    for (let i = 1; i <= capCount; i += 1) {
       lines.push(`  (void)c${i};`);
     }
-    lines.push(`  return __maia_runtime_alloc_value(3, ${signature.arity}, 0, ${signature.captureCount});`);
+    lines.push(`  return __maia_runtime_alloc_value(3, ${arityVal}, 0, ${capCount});`);
     lines.push('}');
   }
 
@@ -1090,10 +1159,14 @@ function emitLambdaRuntimeFallbackCpp(tree) {
       lines.push('}');
       continue;
     }
-    for (let i = 1; i <= signature.captureCount; i += 1) {
+    let arityVal2 = 0;
+    arityVal2 = signature.arity;
+    let capCount2 = 0;
+    capCount2 = signature.captureCount;
+    for (let i = 1; i <= capCount2; i += 1) {
       lines.push(`  (void)c${i};`);
     }
-    lines.push(`  return __maia_runtime_alloc_value(3, ${signature.arity}, 1, ${signature.captureCount});`);
+    lines.push(`  return __maia_runtime_alloc_value(3, ${arityVal2}, 1, ${capCount2});`);
     lines.push('}');
   }
 

@@ -390,7 +390,9 @@ function lowerVariableDeclarations(statementNode, compileContext, indent = '  ')
                   if (!compileContext.localVariables) compileContext.localVariables = new Map();
                   compileContext.localVariables.set(binding.name, 'void*');
                 }
-                lowered.push(`${indent}void* ${binding.name} = (void*)(__maia_runtime_value_get_index(${tmpVar}, ${binding.index}));`);
+                let bindIdx = 0;
+                bindIdx = binding.index;
+                lowered.push(`${indent}void* ${binding.name} = (void*)(__maia_runtime_value_get_index(${tmpVar}, ${bindIdx}));`);
               }
               continue;
             }
@@ -1119,7 +1121,9 @@ function lowerStatementNode(statementNode, compileContext, indentLevel = 1, opti
             prevVarTypes.set(binding.name, compileContext.localVariables.get(binding.name));
             compileContext.localVariables.set(binding.name, 'void*');
           }
-          destructureLines.push(`${indent}  void* ${binding.name} = (void*)(__maia_runtime_value_get_index(${varName}, ${binding.index}));`);
+          let bindIdx = 0;
+          bindIdx = binding.index;
+          destructureLines.push(`${indent}  void* ${binding.name} = (void*)(__maia_runtime_value_get_index(${varName}, ${bindIdx}));`);
         }
       } else if (objectBindings) {
         if (compileContext) compileContext.runtimeFallbackHelpersUsed = true;

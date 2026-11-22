@@ -1362,11 +1362,13 @@ function lowerInfixExpressionValue(node, compileContext) {
     const isNumericLiteral = (exprText) => /^-?(?:\d+(?:\.\d+)?|\.\d+)$/.test(String(exprText || '').trim());
     const stringVsMaybeUntypedInt = (lhsType === 'string' && rhsType === 'number' && !isNumericLiteral(parts[2]))
       || (rhsType === 'string' && lhsType === 'number' && !isNumericLiteral(parts[0]));
-    if (strictOperator && lhsType !== 'any' && rhsType !== 'any' && lhsType !== rhsType && !stringVsMaybeUntypedInt) {
+    const objectVsString = (lhsType === 'object' && rhsType === 'string') || (rhsType === 'object' && lhsType === 'string');
+    if (strictOperator && lhsType !== 'any' && rhsType !== 'any' && lhsType !== rhsType && !stringVsMaybeUntypedInt && !objectVsString) {
       return strictOperator === '!==' ? '1' : '0';
     }
     if (lhsType === 'string' || rhsType === 'string') {
       const otherIsDynamic = (lhsType === 'any' || rhsType === 'any'
+        || lhsType === 'object' || rhsType === 'object'
         || stringVsMaybeUntypedInt
         || parts[0].includes('__maia_runtime_value_get_') || parts[2].includes('__maia_runtime_value_get_'));
       if (strictOperator && lhsType !== rhsType && !otherIsDynamic) {
@@ -1910,7 +1912,7 @@ function lowerExpressionValue(node, compileContext) {
           const isPolyVar = Boolean(compileContext && compileContext.polymorphicIntVars && compileContext.polymorphicIntVars.has(trimmedLowered));
           if (isStr) {
             parts.push(lowered);
-          } else if (isPolyVar || localType === 'void*' || localType === 'const void*' || exprType === 'object' || exprType === 'array' || exprType === 'any' || (exprType !== 'number' && exprType !== 'bool' && /^__(?:maia_closure_call_|maia_runtime_value_get_)/.test(trimmedLowered))) {
+          } else if (isPolyVar || localType === 'void*' || localType === 'const void*' || exprType === 'object' || exprType === 'array' || (exprType === 'any' && localType !== 'double') || (exprType !== 'number' && exprType !== 'bool' && /^__(?:maia_closure_call_|maia_runtime_value_get_)/.test(trimmedLowered))) {
             if (compileContext) compileContext.consoleConcatHelperUsed = true;
             parts.push(`__maia_console_to_cstr_ptr((void*)(${lowered}))`);
           } else {

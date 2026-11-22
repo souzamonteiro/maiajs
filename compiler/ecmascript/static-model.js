@@ -7,6 +7,35 @@
 let _smDeps = null;
 function _sm() { return _smDeps; }
 
+function staticModelKey(model) {
+  if (!model) {
+    return 'null';
+  }
+  const kind = model.kind || '';
+  if (kind === 'number' || kind === 'bool' || kind === 'string') {
+    return `${kind}:${String(model.value)}`;
+  }
+  if (kind === 'null' || kind === 'undefined') {
+    return kind;
+  }
+  if (kind === 'array' && Array.isArray(model.values)) {
+    const parts = [];
+    for (let i = 0; i < model.values.length; i += 1) {
+      parts.push(staticModelKey(model.values[i]));
+    }
+    return `array:[${parts.join(',')}]`;
+  }
+  if (kind === 'object' && Array.isArray(model.entries)) {
+    const parts = [];
+    for (let i = 0; i < model.entries.length; i += 1) {
+      const entry = model.entries[i];
+      parts.push(`${String(entry.key)}=>${staticModelKey(entry.value)}`);
+    }
+    return `object:{${parts.join(',')}}`;
+  }
+  return `${kind}:${String(model.value)}`;
+}
+
 function resolveStaticModelFromExpression(expressionNode, targetNode, compileContext, seenBindings = new Set()) {
   if (!expressionNode || expressionNode.kind !== 'nonterminal') {
     return null;
@@ -396,13 +425,13 @@ function resolveStaticModelFromExpression(expressionNode, targetNode, compileCon
         ? resolveStaticSearchFromIndex(argExprs[1], targetNode, compileContext, seenBindings)
         : 0;
       if (fromIndex !== null && baseModel && searchModel && baseModel.kind === 'array' && Array.isArray(baseModel.values)) {
-        const searchKey = JSON.stringify(searchModel);
+        const searchKey = staticModelKey(searchModel);
         const startIndex = fromIndex < 0
           ? Math.max(baseModel.values.length + fromIndex, 0)
           : Math.min(fromIndex, baseModel.values.length);
         staticCallModel = {
           kind: 'bool',
-          value: baseModel.values.slice(startIndex).some((valueModel) => JSON.stringify(valueModel) === searchKey) ? 1 : 0
+          value: baseModel.values.slice(startIndex).some((valueModel) => staticModelKey(valueModel) === searchKey) ? 1 : 0
         };
       }
       if (!staticCallModel && fromIndex !== null && baseModel && searchModel && baseModel.kind === 'string' && searchModel.kind === 'string') {
@@ -422,14 +451,14 @@ function resolveStaticModelFromExpression(expressionNode, targetNode, compileCon
         : null;
       const hasUsableFromIndex = argExprs.length === 1 || fromIndex !== null;
       if (hasUsableFromIndex && baseModel && searchModel && baseModel.kind === 'array' && Array.isArray(baseModel.values)) {
-        const searchKey = JSON.stringify(searchModel);
+        const searchKey = staticModelKey(searchModel);
         let foundIndex = -1;
         if (directPropertyName === 'indexOf') {
           const startIndex = fromIndex !== null && fromIndex < 0
             ? Math.max(baseModel.values.length + fromIndex, 0)
             : Math.min(fromIndex || 0, baseModel.values.length);
           for (let index = startIndex; index < baseModel.values.length; index += 1) {
-            if (JSON.stringify(baseModel.values[index]) === searchKey) {
+            if (staticModelKey(baseModel.values[index]) === searchKey) {
               foundIndex = index;
               break;
             }
@@ -441,7 +470,7 @@ function resolveStaticModelFromExpression(expressionNode, targetNode, compileCon
               ? Math.min(fromIndex, baseModel.values.length - 1)
               : baseModel.values.length + fromIndex);
           for (let index = startIndex; index >= 0; index -= 1) {
-            if (JSON.stringify(baseModel.values[index]) === searchKey) {
+            if (staticModelKey(baseModel.values[index]) === searchKey) {
               foundIndex = index;
               break;
             }
@@ -450,11 +479,23 @@ function resolveStaticModelFromExpression(expressionNode, targetNode, compileCon
         staticCallModel = { kind: 'number', value: foundIndex };
       }
       if (!staticCallModel && hasUsableFromIndex && baseModel && searchModel && baseModel.kind === 'string' && searchModel.kind === 'string') {
+        const baseStr = String(baseModel.value);
+        const searchStr = String(searchModel.value);
+        let foundStrIndex = -1;
+        if (fromIndex === null) {
+          foundStrIndex = directPropertyName === 'indexOf'
+            ? baseStr.indexOf(searchStr)
+            : baseStr.lastIndexOf(searchStr);
+        } else {
+          let fromIdx = 0;
+          fromIdx = fromIndex;
+          foundStrIndex = directPropertyName === 'indexOf'
+            ? baseStr.indexOf(searchStr, fromIdx)
+            : baseStr.lastIndexOf(searchStr, fromIdx);
+        }
         staticCallModel = {
           kind: 'number',
-          value: directPropertyName === 'indexOf'
-            ? baseModel.value.indexOf(searchModel.value, fromIndex === null ? undefined : fromIndex)
-            : baseModel.value.lastIndexOf(searchModel.value, fromIndex === null ? undefined : fromIndex)
+          value: foundStrIndex
         };
       }
     }
@@ -746,7 +787,7 @@ function applyStaticStringMethodModel(baseModel, methodName, argumentModels) {
   if (!baseModel || baseModel.kind !== 'string') {
     return null;
   }
-  const value = baseModel.value;
+  const value = String(baseModel.value);
   if (methodName === 'trim' && argumentModels.length === 0) {
     return { kind: 'string', value: value.trim() };
   }
@@ -769,14 +810,20 @@ function applyStaticStringMethodModel(baseModel, methodName, argumentModels) {
     && argumentModels[0].kind === 'string'
     && (argumentModels.length === 1
       || (argumentModels[1]
-        && argumentModels[1].kind === 'number'
-        && Number.isFinite(Number(argumentModels[1].value))))) {
-    const position = argumentModels.length === 2
-      ? Math.trunc(Number(argumentModels[1].value))
-      : undefined;
-    const matched = methodName === 'startsWith'
-      ? value.startsWith(argumentModels[0].value, position)
-      : value.endsWith(argumentModels[0].value, position);
+        && argumentModels[1].kind === 'number'))) {
+    const arg0 = String(argumentModels[0].value);
+    let matched = false;
+    if (argumentModels.length === 2) {
+      let pos = 0;
+      pos = argumentModels[1].value;
+      matched = methodName === 'startsWith'
+        ? value.startsWith(arg0, pos)
+        : value.endsWith(arg0, pos);
+    } else {
+      matched = methodName === 'startsWith'
+        ? value.startsWith(arg0)
+        : value.endsWith(arg0);
+    }
     return { kind: 'bool', value: matched ? 1 : 0 };
   }
   return null;
@@ -1170,7 +1217,7 @@ function resolveCallableNodeFromExpression(expressionNode, compileContext) {
 }
 
 function resolveFlatStaticPrimitiveModel(expressionNode) {
-  const flattenedText = _sm().flattenNodeText(expressionNode);
+  const flattenedText = _sm().flattenNodeText(expressionNode, 4096);
   if (new RegExp("^(?:'(?:\\\\.|[^'\\\\])*'|\"(?:\\\\.|[^\"\\\\])*\")$").test(flattenedText)) {
     let rawLiteralText = flattenedText;
     let stringTerminal = null;
@@ -1509,8 +1556,8 @@ function evaluateStaticExpressionModel(expressionNode, scopeModels, compileConte
       const baseModel = scopeModels.get(segments[0]);
       const searchModel = evaluateStaticExpressionModel(argExprs[0], scopeModels, compileContext);
       if (baseModel && baseModel.kind === 'array' && searchModel && Array.isArray(baseModel.values)) {
-        const searchKey = JSON.stringify(searchModel);
-        const index = baseModel.values.findIndex((valueModel) => JSON.stringify(valueModel) === searchKey);
+        const searchKey = staticModelKey(searchModel);
+        const index = baseModel.values.findIndex((valueModel) => staticModelKey(valueModel) === searchKey);
         return { kind: 'number', value: index };
       }
     }
@@ -1622,7 +1669,7 @@ function tryResolveStaticFilterResultModel(callExpressionNode, baseExpressionNod
     const filteredValues = [];
     const seenValueKeys = new Set();
     for (const valueModel of baseModel.values) {
-      const valueKey = JSON.stringify(valueModel);
+      const valueKey = staticModelKey(valueModel);
       if (seenValueKeys.has(valueKey)) {
         continue;
       }

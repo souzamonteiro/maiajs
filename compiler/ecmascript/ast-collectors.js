@@ -505,8 +505,10 @@ function collectTopLevelCallArgumentFunctionExpressionBindings(tree) {
           return;
         }
 
+        let argIdx = 0;
+        argIdx = index;
         bindings.push({
-          symbolName: `__maia_fn_arg_${sanitizeFunctionSymbolSuffix(`${targetName}_${index}`)}`,
+          symbolName: `__maia_fn_arg_${sanitizeFunctionSymbolSuffix(`${targetName}_${argIdx}`)}`,
           functionExpressionNode
         });
       });

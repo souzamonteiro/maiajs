@@ -330,6 +330,13 @@ function inferPreciseCppTypeFromExpression(expressionNode, compileContext = null
     return null;
   }
 
+  if (expressionNode.name === 'newExpression' || expressionNode.name === 'memberExpression') {
+    const hasNewToken = (expressionNode.children || []).some((c) => c && c.kind === 'terminal' && c.value === 'new');
+    if (hasNewToken) {
+      return 'void*';
+    }
+  }
+
   const staticModel = compileContext
     ? _ti().resolveStaticModelFromExpression(expressionNode, expressionNode, compileContext)
     : null;

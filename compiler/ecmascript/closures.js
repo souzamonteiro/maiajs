@@ -701,12 +701,12 @@ function emitClosureCaptureEnvCode(closureScope, parentScope, compileContext) {
     const cap = closureScope.captures[i];
     if (cap.isBoxed) {
       // Pass the cell pointer as int
-      preLines.push(`${envVar}[${i}] = (int)(__cell_${cap.name});`);
+      preLines.push(`${envVar}[${i | 0}] = (int)(__cell_${cap.name});`);
     } else {
       // Pass value directly (or if parent is itself a closure with inline mapping, use inlineIdentifierExpressions)
       const valExpr = (compileContext && compileContext.inlineIdentifierExpressions && compileContext.inlineIdentifierExpressions.get(cap.name))
         || cap.name;
-      preLines.push(`${envVar}[${i}] = (int)(${valExpr});`);
+      preLines.push(`${envVar}[${i | 0}] = (int)(${valExpr});`);
     }
   }
   return { preLines, envExpr: `(void*)(${envVar})` };

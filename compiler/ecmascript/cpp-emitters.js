@@ -39,10 +39,10 @@ function emitClosureImplementationsCpp(compileContext) {
       for (let i = 0; i < c.captures.length; i += 1) {
         const cap = c.captures[i];
         if (cap.isBoxed) {
-          bodyLines.push(`  int* __cell_${cap.name} = (int*)__maia_env_arr[${i}];`);
+          bodyLines.push(`  int* __cell_${cap.name} = (int*)__maia_env_arr[${i | 0}];`);
           compileContext.inlineIdentifierExpressions.set(cap.name, `__cell_${cap.name}[0]`);
         } else {
-          bodyLines.push(`  int __cap_${cap.name} = __maia_env_arr[${i}];`);
+          bodyLines.push(`  int __cap_${cap.name} = __maia_env_arr[${i | 0}];`);
           compileContext.inlineIdentifierExpressions.set(cap.name, `__cap_${cap.name}`);
         }
         compileContext.localVariables.set(cap.name, 'int');
@@ -259,10 +259,9 @@ function emitTopLevelFunctionDefinitions(tree, compileContext) {
     );
   }
 
-  for (const { symbolName, functionExpressionNode } of _ce().collectTopLevelAssignedFunctionExpressionBindings(tree)) {
-    const assignedBinding = _ce().collectTopLevelAssignedFunctionExpressionBindings(tree)
-      .find((binding) => binding.symbolName === symbolName) || null;
-    const isPrototypeMethod = Boolean(assignedBinding && assignedBinding.lhs && assignedBinding.lhs.includes('.prototype.'));
+  for (const assignedBinding of _ce().collectTopLevelAssignedFunctionExpressionBindings(tree)) {
+    const { symbolName, functionExpressionNode, lhs } = assignedBinding;
+    const isPrototypeMethod = Boolean(lhs && String(lhs).indexOf('.prototype.') !== -1);
     const returnTypeCpp = compileContext.functionReturnTypes.get(symbolName) || 'int';
     const params = _ce().extractFunctionParameterNames(functionExpressionNode);
     const cppParams = _ce().buildCppParamsFromFunctionNode(functionExpressionNode, symbolName, compileContext);
@@ -438,10 +437,9 @@ function emitTopLevelFunctionPrototypes(tree, compileContext) {
     seen.add(symbolName);
   }
 
-  for (const { symbolName, functionExpressionNode } of _ce().collectTopLevelAssignedFunctionExpressionBindings(tree)) {
-    const assignedBinding = _ce().collectTopLevelAssignedFunctionExpressionBindings(tree)
-      .find((binding) => binding.symbolName === symbolName) || null;
-    const isPrototypeMethod = Boolean(assignedBinding && assignedBinding.lhs && assignedBinding.lhs.includes('.prototype.'));
+  for (const assignedBinding of _ce().collectTopLevelAssignedFunctionExpressionBindings(tree)) {
+    const { symbolName, functionExpressionNode, lhs } = assignedBinding;
+    const isPrototypeMethod = Boolean(lhs && String(lhs).indexOf('.prototype.') !== -1);
     if (seen.has(symbolName)) {
       continue;
     }

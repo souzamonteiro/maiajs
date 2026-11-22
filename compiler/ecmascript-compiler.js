@@ -1581,7 +1581,7 @@ function isIdentifierBoundAtNode(name, node, compileContext) {
       || ancestor.name === 'asyncFunctionDeclaration'
       || ancestor.name === 'methodDefinition') {
       for (const paramName of extractFormalParameterNamesFromNode(ancestor)) {
-        if (paramName === name) {
+        if (String(paramName) === String(name)) {
           return true;
         }
       }
@@ -1593,7 +1593,7 @@ function isIdentifierBoundAtNode(name, node, compileContext) {
           break;
         }
         for (const bindingName of collectBindingNamesFromStatement(statementNode)) {
-          if (bindingName === name) {
+          if (String(bindingName) === String(name)) {
             return true;
           }
         }

@@ -893,9 +893,20 @@ function lowerCallExpressionValue(node, compileContext) {
     const loweredCount = _cl().lowerExpressionValue(argExprs[0], compileContext);
     if (loweredBase !== null && loweredCount !== null) {
       const strMatch = loweredBase.match(new RegExp("^\"((?:[^\"\\\\]|\\\\.)*)\"$"));
-      const n = parseInt(loweredCount, 10);
-      if (strMatch && Number.isFinite(n) && n >= 0 && n <= 10000) {
-        loweredCall = `"${strMatch[1].repeat(n)}"`;
+      const countText = String(loweredCount).trim();
+      let n = -1;
+      if (/^\d+$/.test(countText)) {
+        n = 0;
+        for (let di = 0; di < countText.length; di += 1) {
+          n = n * 10 + (countText.charCodeAt(di) - 48);
+        }
+      }
+      if (strMatch && n >= 0 && n <= 10000) {
+        let repeatedStr = '';
+        for (let ri = 0; ri < n; ri += 1) {
+          repeatedStr += strMatch[1];
+        }
+        loweredCall = `"${repeatedStr}"`;
       }
     }
   }
@@ -1191,25 +1202,34 @@ function lowerCallExpressionValue(node, compileContext) {
   }
 
   if (!loweredCall && baseExpressionNode && directPropertyName
-    && ['startsWith', 'endsWith', 'includes', 'concat', 'splice', 'charCodeAt', 'slice', 'substring'].includes(directPropertyName)) {
+    && ['startsWith', 'endsWith', 'includes', 'concat', 'splice', 'charCodeAt', 'slice', 'substring', 'indexOf', 'lastIndexOf'].includes(directPropertyName)) {
     const baseHead = Array.isArray(pathSegments) && pathSegments.length > 0 ? pathSegments[0] : null;
     if (!['Promise', 'Object', 'Reflect', 'Math', 'JSON', 'console', 'Atomics'].includes(baseHead)) {
-      const baseType = (directPropertyName === 'slice' || directPropertyName === 'substring')
+      const baseType = (directPropertyName === 'slice' || directPropertyName === 'substring' || directPropertyName === 'indexOf' || directPropertyName === 'lastIndexOf')
         ? _cl().inferExprType(baseExpressionNode, compileContext)
         : null;
       const allowStrSlice = (directPropertyName === 'substring')
         || (directPropertyName === 'slice' && baseType === 'string');
       const allowDynSlice = directPropertyName === 'slice' && baseType !== 'string';
-      if ((directPropertyName !== 'slice' && directPropertyName !== 'substring') || allowStrSlice || allowDynSlice) {
+      const allowStrIndexOf = (directPropertyName === 'indexOf' || directPropertyName === 'lastIndexOf') && baseType === 'string';
+      if ((directPropertyName !== 'slice' && directPropertyName !== 'substring' && directPropertyName !== 'indexOf' && directPropertyName !== 'lastIndexOf') || allowStrSlice || allowDynSlice || allowStrIndexOf) {
         const recvExpr = _cl().lowerExpressionValue(baseExpressionNode, compileContext);
         if (recvExpr !== null) {
           if (compileContext) compileContext.runtimeFallbackHelpersUsed = true;
           const a0 = argExprs.length >= 1 ? (_cl().lowerExpressionValue(argExprs[0], compileContext) || '0') : '0';
           const a1 = argExprs.length >= 2 ? (_cl().lowerExpressionValue(argExprs[1], compileContext) || '0') : '0';
           if (directPropertyName === 'startsWith' && argExprs.length >= 1) {
-            loweredCall = `__maia_str_startsWith((const char*)(${recvExpr}), (const char*)(${a0}))`;
+            loweredCall = argExprs.length >= 2
+              ? `__maia_str_startsWith_at((const char*)(${recvExpr}), (const char*)(${a0}), (int)(${a1}))`
+              : `__maia_str_startsWith((const char*)(${recvExpr}), (const char*)(${a0}))`;
           } else if (directPropertyName === 'endsWith' && argExprs.length >= 1) {
-            loweredCall = `__maia_str_endsWith((const char*)(${recvExpr}), (const char*)(${a0}))`;
+            loweredCall = argExprs.length >= 2
+              ? `__maia_str_endsWith_at((const char*)(${recvExpr}), (const char*)(${a0}), (int)(${a1}))`
+              : `__maia_str_endsWith((const char*)(${recvExpr}), (const char*)(${a0}))`;
+          } else if (directPropertyName === 'indexOf' && allowStrIndexOf && argExprs.length >= 1) {
+            loweredCall = `__maia_str_indexOf((const char*)(${recvExpr}), (const char*)(${a0}), (int)(${argExprs.length >= 2 ? a1 : '0'}))`;
+          } else if (directPropertyName === 'lastIndexOf' && allowStrIndexOf && argExprs.length >= 1) {
+            loweredCall = `__maia_str_lastIndexOf((const char*)(${recvExpr}), (const char*)(${a0}), (int)(${a1}), ${argExprs.length >= 2 ? 1 : 0})`;
           } else if (directPropertyName === 'includes' && argExprs.length >= 1) {
             loweredCall = `__maia_dyn_includes((void*)(${recvExpr}), (long)(${a0}))`;
           } else if (directPropertyName === 'concat' && argExprs.length >= 1) {
@@ -1378,16 +1398,16 @@ function lowerCallExpressionValue(node, compileContext) {
         ))
       || (Array.isArray(pathSegments) && pathSegments.length >= 2 && isDynamicVarRoot)
     );
-    if (!loweredCall && directPropertyName === 'trim' && argExprs.length === 0 && baseExpressionNode) {
+    if (!loweredCall && (directPropertyName === 'trim' || directPropertyName === 'toUpperCase' || directPropertyName === 'toLowerCase') && argExprs.length === 0 && baseExpressionNode) {
       const loweredBase = _cl().lowerExpressionValue(baseExpressionNode, compileContext);
       if (loweredBase !== null) {
         if (compileContext) {
           if (!compileContext.chainedJsRuntimeMethodsUsed) compileContext.chainedJsRuntimeMethodsUsed = new Map();
-          if (!compileContext.chainedJsRuntimeMethodsUsed.has('trim')) {
-            compileContext.chainedJsRuntimeMethodsUsed.set('trim', 0);
+          if (!compileContext.chainedJsRuntimeMethodsUsed.has(directPropertyName)) {
+            compileContext.chainedJsRuntimeMethodsUsed.set(directPropertyName, 0);
           }
         }
-        loweredCall = `__maia_js_trim((void*)(${loweredBase}))`;
+        loweredCall = `__maia_js_${directPropertyName}((void*)(${loweredBase}))`;
       }
     }
     const hostSymbol = loweredCall
