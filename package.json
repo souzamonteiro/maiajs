@@ -58,6 +58,8 @@
     "test:browser:promise-object": "bash compiler/examples/validate_es8_promise_object_browser.sh",
     "test:full": "npm run test && npm run test:suite:build && npm run test:suite:run && npm run test:course && npm run test:dist",
     "build:parser": "bash compiler/build.sh",
+    "build:wasm": "bash tools/wasm/build_wasm.sh",
+    "test:wasm": "NODE_OPTIONS=\"--require ./tools/wasm/hook_wasm_compiler.js\" node --test compiler/tests/*.test.js",
     "compile": "bin/webjs.sh",
     "dist:es8": "bash compiler/examples/build_test_dist.sh"
   },
