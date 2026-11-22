@@ -6,16 +6,6 @@ const compilerDir = path.resolve(__dirname, '../../compiler');
 const Parser = require(path.join(compilerDir, 'ecmascript-parser'));
 const { ParseTreeCollector } = require(path.join(compilerDir, 'parse-tree-collector'));
 const astUtils = require(path.join(compilerDir, 'ecmascript/ast-utils'));
-const compilerDeps = Object.assign({}, astUtils);
-const astCollectors = require(path.join(compilerDir, 'ecmascript/ast-collectors')).createAstCollectors(compilerDeps);
-Object.assign(compilerDeps, astCollectors);
-const literalLambdaLowering = require(path.join(compilerDir, 'ecmascript/literal-lambda-lowering')).createLiteralLambdaLowering(compilerDeps);
-Object.assign(compilerDeps, literalLambdaLowering);
-const promisesMod = require(path.join(compilerDir, 'ecmascript/promises'));
-const iteratorsMod = require(path.join(compilerDir, 'ecmascript/iterators'));
-const atomicsMod = require(path.join(compilerDir, 'ecmascript/atomics'));
-const collectionsMod = require(path.join(compilerDir, 'ecmascript/collections'));
-const closuresMod = require(path.join(compilerDir, 'ecmascript/closures'));
 
 const args = process.argv.slice(2);
 const fileIdx = args.indexOf('--file');
@@ -79,41 +69,6 @@ function allocAstNode(node) {
     setProp('children', arrPtr);
   }
   return objPtr;
-}
-
-function jsToWasmVal(val, seen = new Map()) {
-  if (val && typeof val === 'object' && seen.has(val)) return seen.get(val);
-  if (val === null || val === undefined) return 0;
-  if (typeof val === 'boolean') return val ? 1 : 0;
-  if (typeof val === 'number') return val | 0;
-  if (typeof val === 'string') return writeCStr(val);
-  if (astToPtr.has(val)) return astToPtr.get(val);
-  if (val instanceof Set) {
-    const s = instRef.exports.maia_set_new__pv(0);
-    for (const item of val) instRef.exports.maia_set_add__pvl(s, BigInt(jsToWasmVal(item)));
-    return s;
-  }
-  if (val instanceof Map) {
-    const m = instRef.exports.maia_map_new__pv(0);
-    for (const [k, v] of val.entries()) instRef.exports.maia_map_set__pvll(m, BigInt(jsToWasmVal(k)), BigInt(jsToWasmVal(v)));
-    return m;
-  }
-  if (Array.isArray(val)) {
-    const arr = instRef.exports.maia_runtime_alloc_value__iiii(2, val.length, 0, 0);
-    seen.set(val, arr);
-    for (let i = 0; i < val.length; i++) instRef.exports.maia_runtime_value_set_index__pvil(arr, i, BigInt(jsToWasmVal(val[i], seen)));
-    return arr;
-  }
-  if (typeof val === 'object') {
-    const obj = instRef.exports.maia_runtime_alloc_value__iiii(1, 0, 0, 0);
-    seen.set(val, obj);
-    for (const [k, v] of Object.entries(val)) {
-      if (k === 'parentScope' || k === 'parent') continue;
-      instRef.exports.maia_runtime_value_set_property__pvpvl(obj, writeCStr(k), BigInt(jsToWasmVal(v, seen)));
-    }
-    return obj;
-  }
-  return 0;
 }
 
 const env = new Proxy({}, {
@@ -196,25 +151,6 @@ const env = new Proxy({}, {
       return writeCStr(JSON.stringify(readCStr(p)));
     };
     if (k === '__Date__now') return () => Date.now();
-    if (k === '__promises__analyzePromiseUsage') return (treePtr) => jsToWasmVal(promisesMod.analyzePromiseUsage(ptrToAst.get(treePtr) || currentTree, { findFirstIdentifierValue: astUtils.findFirstIdentifierValue }));
-    if (k === '__iterators__analyzeIteratorUsage') return (treePtr) => jsToWasmVal(iteratorsMod.analyzeIteratorUsage(ptrToAst.get(treePtr) || currentTree));
-    if (k === '__atomics__analyzeAtomicsUsage') return (treePtr) => jsToWasmVal(atomicsMod.analyzeAtomicsUsage(ptrToAst.get(treePtr) || currentTree));
-    if (k === '__collections__analyzeCollectionsPlan') return (treePtr) => jsToWasmVal(collectionsMod.analyzeCollectionsPlan(ptrToAst.get(treePtr) || currentTree, { walk: astUtils.walk, findFirstIdentifierValue: astUtils.findFirstIdentifierValue }));
-    if (k === '__closures__analyzeClosures') return (treePtr) => {
-      const t = ptrToAst.get(treePtr) || currentTree;
-      const closureCtx = {
-        localFunctionNames: astCollectors.collectTopLevelFunctionNames(t),
-        topLevelBindingNames: astCollectors.collectTopLevelBindingNames(t)
-      };
-      return jsToWasmVal(closuresMod.analyzeClosures(t, closureCtx, {
-        extractLambdaParameterNames: literalLambdaLowering.extractLambdaParameterNames,
-        extractFunctionParameterNames: astCollectors.extractFunctionParameterNames,
-        extractLambdaBodyNode: literalLambdaLowering.extractLambdaBodyNode,
-        extractFunctionDeclarationName: astCollectors.extractFunctionDeclarationName,
-        findFirstNonterminal: astUtils.findFirstNonterminal,
-        findFirstIdentifierValue: astUtils.findFirstIdentifierValue
-      }));
-    };
     if (k === '__ast_utils__walk') return (nodePtr, cbPtr) => {
       const node = ptrToAst.get(nodePtr) || currentTree;
       astUtils.walk(node, (n) => { instRef.exports.maia_closure_call_i32_1__pvi(cbPtr, allocAstNode(n)); });
@@ -300,6 +236,7 @@ const env = new Proxy({}, {
   const cppPtr = instance.exports.generateCpp__dpvpvpv(writeCStr(inputFile), treePtr, hostCallsPtr, ctxPtr);
   const cpp = readCStr(cppPtr);
   if (cppOutFile) {
+    fs.mkdirSync(path.dirname(path.resolve(cppOutFile)), { recursive: true });
     fs.writeFileSync(cppOutFile, cpp, 'utf8');
   } else {
     process.stdout.write(cpp);
