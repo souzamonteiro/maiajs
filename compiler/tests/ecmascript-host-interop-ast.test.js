@@ -332,7 +332,7 @@ test('C++ lowering emits logical AND expression in return', () => {
 
   assert.match(cpp, /int both\(int a, int b\);/, 'C++ must emit function prototype with params');
   assert.match(cpp, /__maia_logical_tmp/, 'C++ must materialize temporaries for short-circuit logical return');
-  assert.match(cpp, /return \(int\)\(\(\(\(__maia_logical_tmp1 != 0\)\) \? b : __maia_logical_tmp1\)\);/, 'C++ must lower logical AND expression in return');
+  assert.match(cpp, /return \(int\)\(\(\(\((__maia_logical_tmp\d+) != 0\)\) \? b : \1\)\);/, 'C++ must lower logical AND expression in return');
 });
 
 test('C++ lowering does not leak logical prelude statements across function bodies', () => {
