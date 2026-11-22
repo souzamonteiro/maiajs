@@ -347,6 +347,9 @@ function inferPreciseCppTypeFromExpression(expressionNode, compileContext = null
       return 'void*';
     }
     if (staticModel.kind === 'number') {
+      if (staticModel.raw && new RegExp("[.eE]").test(String(staticModel.raw))) {
+        return 'double';
+      }
       return Number.isInteger(Number(staticModel.value)) ? 'int' : 'double';
     }
   }

@@ -508,7 +508,7 @@ function lowerVariableDeclarations(statementNode, compileContext, indent = '  ')
     if (newClassInfo) {
       lowered.push(`${indent}${newClassInfo.className} ${variableName};`);
       const ctorSymbol = _sl().getClassInitWrapperMangledName(newClassInfo.className, newClassInfo.argCount);
-      lowered.push(`${indent}${ctorSymbol}((${newClassInfo.className}*)&${variableName}${newClassInfo.args && newClassInfo.args.trim() ? `, ${newClassInfo.args}` : ''});`);
+      lowered.push(`${indent}${ctorSymbol}((${newClassInfo.className}*)&${variableName}${String(newClassInfo.args || '').trim().length > 0 ? `, ${newClassInfo.args}` : ''});`);
       continue;
     }
 
@@ -910,14 +910,13 @@ function lowerStatementNode(statementNode, compileContext, indentLevel = 1, opti
     // `new Class(args)` is not valid for our lowered plain C++98 structs.
     const directNewClass = _sl().extractDirectNewClassInfo(exprNode, compileContext);
     if (directNewClass) {
-      if (compileContext._newClassStatementTempCount === undefined) {
-        compileContext._newClassStatementTempCount = 0;
-      }
-      const tempName = `__maia_new_${directNewClass.className}_${compileContext._newClassStatementTempCount++}`;
+      const nextNewClassIdx = compileContext._newClassStatementTempCount | 0;
+      compileContext._newClassStatementTempCount = nextNewClassIdx + 1;
+      const tempName = `__maia_new_${directNewClass.className}_${nextNewClassIdx}`;
       const ctorSymbol = _sl().getClassInitWrapperMangledName(directNewClass.className, directNewClass.argCount);
       return [
         `${indent}${directNewClass.className} ${tempName};`,
-        `${indent}${ctorSymbol}((${directNewClass.className}*)&${tempName}${directNewClass.args && directNewClass.args.trim() ? `, ${directNewClass.args}` : ''});`
+        `${indent}${ctorSymbol}((${directNewClass.className}*)&${tempName}${String(directNewClass.args || '').trim().length > 0 ? `, ${directNewClass.args}` : ''});`
       ];
     }
 
@@ -1324,7 +1323,7 @@ function lowerStatementNode(statementNode, compileContext, indentLevel = 1, opti
                 const varName = bindingId ? _sl().findFirstIdentifierValue(bindingId) : null;
                 if (!varName) continue;
 
-                let varDecl = varName;
+                let varDecl = String(varName);
                 if (initializer) {
                   const initExpr = (initializer.children || []).find((c) => c && c.kind === 'nonterminal');
                   const loweredInitExpr = initExpr ? _sl().lowerExpressionValue(initExpr, compileContext) : null;
@@ -1339,7 +1338,7 @@ function lowerStatementNode(statementNode, compileContext, indentLevel = 1, opti
                     }
                   }
                   if (loweredInitExpr !== null) {
-                    varDecl += ' = ' + loweredInitExpr;
+                    varDecl = varDecl + ' = ' + loweredInitExpr;
                   }
                 }
                 varParts.push(varDecl);

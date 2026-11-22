@@ -1288,7 +1288,7 @@ function lowerInfixExpressionValue(node, compileContext) {
     if (!Array.isArray(compileContext._preludeStatements)) {
       compileContext._preludeStatements = [];
     }
-    if (compileContext._logicalValueTempCount === undefined) {
+    if (!compileContext._logicalValueTempCount) {
       compileContext._logicalValueTempCount = 0;
     }
 
@@ -1303,7 +1303,9 @@ function lowerInfixExpressionValue(node, compileContext) {
         : (accType === 'number'
           ? 'double'
           : (accType === 'bool' ? 'int' : 'void*'));
-      const tempName = `__maia_logical_tmp${compileContext._logicalValueTempCount++}`;
+      const nextLogicalIdx = compileContext._logicalValueTempCount | 0;
+      compileContext._logicalValueTempCount = nextLogicalIdx + 1;
+      const tempName = `__maia_logical_tmp${nextLogicalIdx}`;
       compileContext._preludeStatements.push(`${accCppType} ${tempName} = (${accCppType})(${accExpr});`);
       const truthyExpr = accType === 'string'
         ? `(${tempName} != 0 && ${tempName}[0] != '\\0')`

@@ -322,6 +322,33 @@ function lowerRequiredExpressionValue(expressionNode, compileContext, code, deta
   return '0';
 }
 
+function hasMapEntries(mapLike) {
+  if (!mapLike) {
+    return false;
+  }
+  for (const _k of mapLike.keys()) {
+    return true;
+  }
+  return false;
+}
+
+function shouldUseRuntimeCstrForConsoleLog(compileContext) {
+  if (!compileContext) return false;
+  if (compileContext.promisePlan && compileContext.promisePlan.enabled) return true;
+  if (compileContext.iteratorPlan && compileContext.iteratorPlan.enabled) return true;
+  if (compileContext.atomicsPlan && compileContext.atomicsPlan.enabled) return true;
+  if (compileContext.closurePlan) {
+    if (compileContext.closurePlan.hasTopLevelClosures || hasMapEntries(compileContext.closurePlan.topLevelClosureByName)) return true;
+    const ordered = compileContext.closurePlan.orderedClosures || [];
+    for (const c of ordered) {
+      if ((c.captures && c.captures.length > 0) || hasMapEntries(c.boxedVars) || c.isNested) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 function lowerConsoleLogArgumentExpression(expressionNode, compileContext) {
   if (_ll().isDynamicHandleMethodPropertyCall(expressionNode, compileContext)) {
     const dynamicMethodCall = _ll().tryLowerDynamicHandleMethodCall(expressionNode, compileContext);
@@ -352,15 +379,7 @@ function lowerConsoleLogArgumentExpression(expressionNode, compileContext) {
         return `__async_handle_get_string(__sm->${dynamicHandleField})`;
       }
       const loweredId = _ll().lowerIdentifierValue(identifierValue, compileContext);
-      const useRuntimeCstr = Boolean(
-        compileContext && (
-          (compileContext.closurePlan && compileContext.closurePlan.orderedClosures.some((c) => (c.captures && c.captures.length > 0) || (c.boxedVars && c.boxedVars.size > 0) || c.isNested || (compileContext.closurePlan.topLevelClosureByName && compileContext.closurePlan.topLevelClosureByName.size > 0)))
-          || (compileContext.promisePlan && compileContext.promisePlan.enabled)
-          || (compileContext.iteratorPlan && compileContext.iteratorPlan.enabled)
-          || (compileContext.atomicsPlan && compileContext.atomicsPlan.enabled)
-        || Boolean(compileContext.regexUsed)
-        )
-      );
+      const useRuntimeCstr = shouldUseRuntimeCstrForConsoleLog(compileContext) || Boolean(compileContext && compileContext.regexUsed);
       const knownLocalType = compileContext && compileContext.localVariables
         ? compileContext.localVariables.get(identifierValue)
         : null;
@@ -405,14 +424,7 @@ function lowerConsoleLogArgumentExpression(expressionNode, compileContext) {
   }
 
   if (lowered !== null) {
-    const useRuntimeCstr = Boolean(
-      compileContext && (
-        (compileContext.closurePlan && compileContext.closurePlan.orderedClosures.some((c) => (c.captures && c.captures.length > 0) || (c.boxedVars && c.boxedVars.size > 0) || c.isNested || (compileContext.closurePlan.topLevelClosureByName && compileContext.closurePlan.topLevelClosureByName.size > 0)))
-        || (compileContext.promisePlan && compileContext.promisePlan.enabled)
-        || (compileContext.iteratorPlan && compileContext.iteratorPlan.enabled)
-        || (compileContext.atomicsPlan && compileContext.atomicsPlan.enabled)
-      )
-    );
+    const useRuntimeCstr = shouldUseRuntimeCstrForConsoleLog(compileContext);
     const isPlainLocalCall = preludeCountAfter === preludeCountBefore
       && new RegExp("^[A-Za-z_][A-Za-z0-9_]*\\([^()]*\\)$").test(lowered.trim())
       && compileContext.localFunctionNames

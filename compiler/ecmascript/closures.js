@@ -26,7 +26,7 @@ const MUTATING_ASSIGNMENT_OPS = new Set([
 ]);
 
 function walkAst(node, visitor) {
-  if (!node || typeof node !== 'object') {
+  if (!node) {
     return;
   }
   const shouldDescend = visitor(node);
@@ -148,7 +148,7 @@ function collectDestructuredParamNames(fnNode, helpers) {
     return names;
   }
   const collectBindingIds = (sub) => {
-    if (!sub || typeof sub !== 'object') return;
+    if (!sub) return;
     if (sub.kind === 'nonterminal' && sub.name === 'propertyName') return;
     if (sub.kind === 'nonterminal' && (sub.name === 'bindingIdentifier' || sub.name === 'identifierReference' || sub.name === 'identifier')) {
       const bName = ast_utils.findFirstIdentifierValue(sub);
@@ -160,7 +160,7 @@ function collectDestructuredParamNames(fnNode, helpers) {
     }
   };
   const visitFormalList = (candidate) => {
-    if (!candidate || typeof candidate !== 'object') return;
+    if (!candidate) return;
     if (candidate.kind === 'nonterminal' && candidate.name === 'formalParameter') {
       if (ast_utils.findFirstNonterminal(candidate, 'arrayBindingPattern') || ast_utils.findFirstNonterminal(candidate, 'objectBindingPattern')) {
         for (const child of (candidate.children || [])) {
@@ -202,7 +202,7 @@ function collectOwnDeclaredLocals(scopeRootNode, isProgramRoot, helpers) {
     if (node.name === 'variableDeclaration' || node.name === 'variableDeclarationNoIn' || node.name === 'lexicalBinding' || node.name === 'forBinding' || node.name === 'forDeclaration' || node.name === 'formalParameter') {
       let foundAnyBindingId = false;
       const collectBindingIds = (sub) => {
-        if (!sub || typeof sub !== 'object') return;
+        if (!sub) return;
         if (sub.kind === 'nonterminal' && sub.name === 'propertyName') return;
         if (sub.kind === 'nonterminal' && (sub.name === 'bindingIdentifier' || sub.name === 'identifierReference' || sub.name === 'identifier')) {
           foundAnyBindingId = true;
@@ -675,7 +675,8 @@ function analyzeClosures(tree, compileContext, helpers) {
     rootScope,
     scopesByNode,
     orderedClosures,
-    topLevelClosureByName
+    topLevelClosureByName,
+    hasTopLevelClosures: topLevelClosureByName.size > 0
   };
 }
 

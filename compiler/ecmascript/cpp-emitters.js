@@ -261,7 +261,7 @@ function emitTopLevelFunctionDefinitions(tree, compileContext) {
 
   for (const assignedBinding of _ce().collectTopLevelAssignedFunctionExpressionBindings(tree)) {
     const { symbolName, functionExpressionNode, lhs } = assignedBinding;
-    const isPrototypeMethod = Boolean(lhs && String(lhs).indexOf('.prototype.') !== -1);
+    const isPrototypeMethod = Boolean(lhs && String(lhs).includes('.prototype.'));
     const returnTypeCpp = compileContext.functionReturnTypes.get(symbolName) || 'int';
     const params = _ce().extractFunctionParameterNames(functionExpressionNode);
     const cppParams = _ce().buildCppParamsFromFunctionNode(functionExpressionNode, symbolName, compileContext);
@@ -439,7 +439,7 @@ function emitTopLevelFunctionPrototypes(tree, compileContext) {
 
   for (const assignedBinding of _ce().collectTopLevelAssignedFunctionExpressionBindings(tree)) {
     const { symbolName, functionExpressionNode, lhs } = assignedBinding;
-    const isPrototypeMethod = Boolean(lhs && String(lhs).indexOf('.prototype.') !== -1);
+    const isPrototypeMethod = Boolean(lhs && String(lhs).includes('.prototype.'));
     if (seen.has(symbolName)) {
       continue;
     }
