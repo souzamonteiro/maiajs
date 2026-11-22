@@ -109,10 +109,10 @@ function _inferExprTypeUncached(node, compileContext = null) {
 
     const loweredKinds = (node.children || []).filter((child) => child && child.kind === 'nonterminal');
     const childTypes = loweredKinds.map((child) => inferExprType(child, compileContext));
-    if (childTypes.some((type) => type === 'string')) {
+    if (childTypes.includes('string')) {
       return 'string';
     }
-    if (childTypes.every((type) => type === 'number' || type === 'bool')) {
+    if (childTypes.every((type) => String(type) === 'number' || String(type) === 'bool')) {
       return 'number';
     }
   }
@@ -120,10 +120,10 @@ function _inferExprTypeUncached(node, compileContext = null) {
     const childTypes = (node.children || [])
       .filter((child) => child && child.kind === 'nonterminal')
       .map((child) => inferExprType(child, compileContext));
-    if (childTypes.some((type) => type === 'string')) {
+    if (childTypes.includes('string')) {
       return 'string';
     }
-    if (childTypes.every((type) => type === 'number' || type === 'bool')) {
+    if (childTypes.every((type) => String(type) === 'number' || String(type) === 'bool')) {
       return 'number';
     }
   }

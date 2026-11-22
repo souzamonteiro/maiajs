@@ -253,7 +253,14 @@ function tryLowerConsoleLogConcatExpression(expressionNode, compileContext) {
   }
 
   const pieces = [];
-  if (!collectConsoleConcatExpressionPieces(expressionNode, pieces, compileContext) || pieces.length < 2) {
+  if (!collectConsoleConcatExpressionPieces(expressionNode, pieces, compileContext)) {
+    return null;
+  }
+  let pieceCount = 0;
+  for (const _piece of pieces) {
+    pieceCount += 1;
+  }
+  if (pieceCount < 2) {
     return null;
   }
 
@@ -281,7 +288,7 @@ function tryLowerConsoleLogConcatExpression(expressionNode, compileContext) {
     compileContext.consoleConcatHelperUsed = true;
   }
 
-  for (let i = 1; i < pieces.length; i += 1) {
+  for (let i = 1; i < pieceCount; i += 1) {
     const nextExpr = lowerConsoleConcatPieceAsCString(pieces[i], compileContext);
     if (nextExpr === null) {
       return null;
@@ -290,7 +297,10 @@ function tryLowerConsoleLogConcatExpression(expressionNode, compileContext) {
       currentExpr = `__maia_console_concat2(${currentExpr}, ${nextExpr})`;
       continue;
     }
-    const tempName = `__maia_console_tmp${compileContext._consoleConcatTempCount++}`;
+    let tmpIdx = 0;
+    tmpIdx = compileContext._consoleConcatTempCount;
+    compileContext._consoleConcatTempCount = tmpIdx + 1;
+    const tempName = `__maia_console_tmp${tmpIdx | 0}`;
     compileContext._preludeStatements.push(`const char* ${tempName} = (const char*)__maia_console_concat2(${currentExpr}, ${nextExpr});`);
     currentExpr = tempName;
   }

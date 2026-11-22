@@ -63,7 +63,7 @@ const ASYNC_IR_VERSION = '0.1.0';
  * @param {function(Object): void} visitor
  */
 function walk(node, visitor) {
-  if (!node || typeof node !== 'object') { return; }
+  if (!node) { return; }
   visitor(node);
   if (Array.isArray(node.children)) {
     for (const child of node.children) {
@@ -79,8 +79,9 @@ function walk(node, visitor) {
  * @returns {Object|null}
  */
 function findChild(node, name) {
+  const targetName = String(name);
   return (node && node.children || []).find(
-    (c) => c && c.kind === 'nonterminal' && c.name === name
+    (c) => c && c.kind === 'nonterminal' && String(c.name) === targetName
   ) || null;
 }
 
@@ -90,14 +91,17 @@ function findChild(node, name) {
  * @returns {string|null}
  */
 function firstIdentifierValue(node) {
-  let found = null;
-  walk(node, (n) => {
-    if (found || !n || n.kind !== 'terminal') { return; }
-    if (n.token === 'Identifier' || n.token === 'IdentifierName') {
-      found = String(n.value || '').trim();
+  if (!node) { return null; }
+  if (node.kind === 'terminal' && (node.token === 'Identifier' || node.token === 'IdentifierName')) {
+    return String(node.value || '').trim();
+  }
+  if (Array.isArray(node.children)) {
+    for (const child of node.children) {
+      const found = firstIdentifierValue(child);
+      if (found) { return found; }
     }
-  });
-  return found;
+  }
+  return null;
 }
 
 /**
@@ -157,36 +161,40 @@ function extractAwaitOperand(awaitExpressionNode) {
  * @param {Object|null} functionBodyNode
  * @returns {number}
  */
+function isSameAstNode(a, b) {
+  if (!a || !b) { return false; }
+  if (typeof a === 'object') { return a === b; }
+  const pa = a | 0;
+  const pb = b | 0;
+  return pa === pb;
+}
+
+function findNodeAncestors(node, target, outAncestors) {
+  if (!node) { return false; }
+  if (isSameAstNode(node, target)) { return true; }
+  const children = node.children || [];
+  for (let i = 0; i < children.length; i += 1) {
+    if (findNodeAncestors(children[i], target, outAncestors)) {
+      outAncestors.push(node);
+      return true;
+    }
+  }
+  return false;
+}
+
+function getNodeAncestors(root, target) {
+  const out = [];
+  if (findNodeAncestors(root, target, out)) {
+    return out;
+  }
+  return [];
+}
+
 function findTryDepth(awaitExpressionNode, functionBodyNode) {
   if (!awaitExpressionNode || !functionBodyNode) { return 0; }
 
-  let depth = 0;
-  let found = false;
-  let target = awaitExpressionNode;
-
-  // Walk the tree and track try statements
-  const analyzeNode = (node, parents = []) => {
-    if (found) { return; }
-    if (!node || typeof node !== 'object') { return; }
-
-    // Check if this node is or contains the target
-    if (node === target) {
-      // Count how many tryStatement ancestors we have
-      depth = parents.filter((p) => p && p.kind === 'nonterminal' && p.name === 'tryStatement').length;
-      found = true;
-      return;
-    }
-
-    if (Array.isArray(node.children)) {
-      for (const child of node.children) {
-        analyzeNode(child, [...parents, node]);
-        if (found) { return; }
-      }
-    }
-  };
-
-  analyzeNode(functionBodyNode);
-  return depth;
+  const ancestors = getNodeAncestors(functionBodyNode, awaitExpressionNode);
+  return ancestors.filter((p) => p && p.kind === 'nonterminal' && p.name === 'tryStatement').length;
 }
 
 /**
@@ -236,6 +244,9 @@ function collectCatchHandlers(tryStatementNode) {
       // The AST is only needed by the C++ state-machine emitter and must not
       // become part of the persisted language-neutral IR manifest.
       Object.defineProperty(handler, 'catchNode', { value: child, enumerable: false });
+      if (!handler.catchNode) {
+        handler.catchNode = child;
+      }
       handlers.push(handler);
     }
   }
@@ -253,32 +264,10 @@ function collectCatchHandlers(tryStatementNode) {
 function collectCatchHandlersForAwait(awaitExpressionNode, functionBodyNode) {
   if (!awaitExpressionNode || !functionBodyNode) { return []; }
 
-  let target = awaitExpressionNode;
-  let tryAncestors = [];
-  let found = false;
+  const ancestors = getNodeAncestors(functionBodyNode, awaitExpressionNode);
+  const tryAncestors = ancestors.filter((p) => p && p.kind === 'nonterminal' && p.name === 'tryStatement').reverse();
 
-  const walkForParents = (node, parents = []) => {
-    if (found) { return; }
-    if (!node || typeof node !== 'object') { return; }
-
-    if (node === target) {
-      // Collect all tryStatement ancestors
-      tryAncestors = parents.filter((p) => p && p.kind === 'nonterminal' && p.name === 'tryStatement');
-      found = true;
-      return;
-    }
-
-    if (Array.isArray(node.children)) {
-      for (const child of node.children) {
-        walkForParents(child, [...parents, node]);
-        if (found) { return; }
-      }
-    }
-  };
-
-  walkForParents(functionBodyNode);
-
-  // Extract handlers from innermost to outermost
+  // Extract handlers from outermost to innermost
   return tryAncestors.map((tryNode) => collectCatchHandlers(tryNode));
 }
 
@@ -289,14 +278,7 @@ function collectCatchHandlersForAwait(awaitExpressionNode, functionBodyNode) {
  * @returns {boolean}
  */
 function containsNode(root, target) {
-  if (!root || !target) { return false; }
-  let found = false;
-  walk(root, (n) => {
-    if (!found && n === target) {
-      found = true;
-    }
-  });
-  return found;
+  return nodeContains(root, target);
 }
 
 /**
@@ -309,32 +291,11 @@ function containsNode(root, target) {
 function collectFinallyHandlersForAwait(awaitExpressionNode, functionBodyNode) {
   if (!awaitExpressionNode || !functionBodyNode) { return []; }
 
-  let tryAncestors = [];
-  let found = false;
-
-  const walkForParents = (node, parents = []) => {
-    if (found) { return; }
-    if (!node || typeof node !== 'object') { return; }
-
-    if (node === awaitExpressionNode) {
-      tryAncestors = parents.filter((p) => p && p.kind === 'nonterminal' && p.name === 'tryStatement');
-      found = true;
-      return;
-    }
-
-    if (Array.isArray(node.children)) {
-      for (const child of node.children) {
-        walkForParents(child, [...parents, node]);
-        if (found) { return; }
-      }
-    }
-  };
-
-  walkForParents(functionBodyNode);
+  const ancestors = getNodeAncestors(functionBodyNode, awaitExpressionNode);
+  const tryAncestors = ancestors.filter((p) => p && p.kind === 'nonterminal' && p.name === 'tryStatement');
 
   const handlers = [];
-  for (let i = tryAncestors.length - 1; i >= 0; i -= 1) {
-    const tryNode = tryAncestors[i];
+  for (const tryNode of tryAncestors) {
     const finallyNode = findChild(tryNode, 'finally');
     if (!finallyNode) { continue; }
 
@@ -345,6 +306,9 @@ function collectFinallyHandlersForAwait(awaitExpressionNode, functionBodyNode) {
 
     const handler = { kind: 'finally' };
     Object.defineProperty(handler, 'finallyNode', { value: finallyNode, enumerable: false });
+    if (!handler.finallyNode) {
+      handler.finallyNode = finallyNode;
+    }
     handlers.push(handler);
   }
 
@@ -354,28 +318,17 @@ function collectFinallyHandlersForAwait(awaitExpressionNode, functionBodyNode) {
 function collectExceptionFramesForAwait(awaitExpressionNode, functionBodyNode) {
   if (!awaitExpressionNode || !functionBodyNode) { return []; }
 
-  let tryAncestors = [];
-  let found = false;
-  const walkForParents = (node, parents = []) => {
-    if (found || !node || typeof node !== 'object') { return; }
-    if (node === awaitExpressionNode) {
-      tryAncestors = parents.filter((parent) => parent && parent.kind === 'nonterminal' && parent.name === 'tryStatement');
-      found = true;
-      return;
-    }
-    for (const child of (node.children || [])) {
-      walkForParents(child, [...parents, node]);
-      if (found) { return; }
-    }
-  };
-
-  walkForParents(functionBodyNode);
-  return tryAncestors.reverse().map((tryNode) => {
+  const ancestors = getNodeAncestors(functionBodyNode, awaitExpressionNode);
+  const tryAncestors = ancestors.filter((p) => p && p.kind === 'nonterminal' && p.name === 'tryStatement');
+  return tryAncestors.map((tryNode) => {
     const finallyNode = findChild(tryNode, 'finally');
     let finallyHandler = null;
     if (finallyNode && !containsNode(finallyNode, awaitExpressionNode)) {
       finallyHandler = { kind: 'finally' };
       Object.defineProperty(finallyHandler, 'finallyNode', { value: finallyNode, enumerable: false });
+      if (!finallyHandler.finallyNode) {
+        finallyHandler.finallyNode = finallyNode;
+      }
     }
     return {
       catchHandlers: collectCatchHandlers(tryNode),
@@ -396,7 +349,8 @@ function extractParams(formalParameterListNode) {
     if (!n || n.kind !== 'nonterminal') { return; }
     if (n.name === 'bindingIdentifier' || n.name === 'singleNameBinding') {
       const name = firstIdentifierValue(n);
-      if (name && !params.find((p) => p.name === name)) {
+      const paramName = String(name);
+      if (name && !params.find((p) => String(p.name) === paramName)) {
         params.push({ name, cppType: 'int' });
       }
     }
@@ -442,26 +396,27 @@ function collectAsyncLocalBindings(statementNodes, params) {
 
 function nodeContains(root, target) {
   if (!root || !target) { return false; }
-  if (root === target) { return true; }
+  if (isSameAstNode(root, target)) { return true; }
   return (root.children || []).some((child) => nodeContains(child, target));
 }
 
 function collectEnclosingLoopChain(target, root) {
   const chain = [];
-  let visit = null;
-  visit = (node, activeLoops) => {
-    if (!node || !nodeContains(node, target)) return false;
-    const isLoop = node.kind === 'nonterminal' && node.name === 'iterationStatement';
-    const loopToken = isLoop && (node.children || []).find((child) => child && child.kind === 'terminal' && (child.value === 'for' || child.value === 'while'));
-    const nextLoops = loopToken ? activeLoops.concat([{ kind: loopToken.value }]) : activeLoops;
-    if (node === target) {
-      chain.push(...nextLoops);
-      return true;
+  if (!target || !root) { return chain; }
+  const ancestors = getNodeAncestors(root, target);
+  for (const node of ancestors) {
+    if (node && String(node.kind) === 'nonterminal' && String(node.name) === 'iterationStatement') {
+      const loopToken = (node.children || []).find((child) => child && child.kind === 'terminal' && (child.value === 'for' || child.value === 'while'));
+      if (loopToken) {
+        chain.push({ kind: loopToken.value });
+      }
     }
-    return (node.children || []).some((child) => visit(child, nextLoops));
-  };
-  visit(root, []);
-  return chain;
+  }
+  const reversed = [];
+  for (let idx = (chain.length | 0) - 1; idx >= 0; idx -= 1) {
+    reversed.push(chain[idx]);
+  }
+  return reversed;
 }
 
 function extractAwaitResultBinding(statementNode, awaitNode) {
@@ -545,6 +500,12 @@ function buildAsyncStateMachine(functionDeclarationNode, options = {}) {
       exceptionFrames: { value: exceptionFrames, enumerable: false },
       resultBinding: { value: resultBinding, enumerable: true }
     });
+    if (suspendPoint.awaitNode !== awaitNode) {
+      suspendPoint.awaitNode = awaitNode;
+      suspendPoint.statementIndex = statementIndex;
+      suspendPoint.exceptionFrames = exceptionFrames;
+      suspendPoint.resultBinding = resultBinding;
+    }
     body.push(suspendPoint);
   }
 
@@ -560,6 +521,9 @@ function buildAsyncStateMachine(functionDeclarationNode, options = {}) {
   // AST references power the C++ lowering pass but must not leak into the
   // persisted IR manifest, which is deliberately language-neutral JSON.
   Object.defineProperty(machine, 'statementNodes', { value: statementNodes, enumerable: false });
+  if (!machine.statementNodes) {
+    machine.statementNodes = statementNodes;
+  }
   return machine;
 }
 

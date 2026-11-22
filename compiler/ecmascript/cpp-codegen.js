@@ -35,7 +35,11 @@ function findAsyncIfGuard(machine, suspendPoint) {
       }
     });
 
-    for (let ifIndex = ifNodes.length - 1; ifIndex >= 0; ifIndex -= 1) {
+    let ifNodeCount = 0;
+    for (const _ifn of ifNodes) {
+      ifNodeCount += 1;
+    }
+    for (let ifIndex = ifNodeCount - 1; ifIndex >= 0; ifIndex -= 1) {
       const ifNode = ifNodes[ifIndex];
       const branchStatements = (ifNode.children || []).filter(
         (child) => child && child.kind === 'nonterminal' && child.name === 'statement'
@@ -52,7 +56,11 @@ function findAsyncIfGuard(machine, suspendPoint) {
           awaitNodes.push(node);
         }
       });
-      const awaitIndex = awaitNodes.indexOf(awaitNode);
+      let awaitNodeCount = 0;
+      for (const _an of awaitNodes) {
+        awaitNodeCount += 1;
+      }
+      const awaitIndex = awaitNodes.findIndex((n) => n === awaitNode);
       if (awaitIndex < 0) { continue; }
 
       const condition = (ifNode.children || []).find(
@@ -70,7 +78,7 @@ function findAsyncIfGuard(machine, suspendPoint) {
         const previousAwaitStatementIndex = awaitIndex === 0
           ? -1
           : consequentStatements.findIndex((statement) => _cg().nodeContainsTarget(statement, awaitNodes[awaitIndex - 1]));
-        const nextAwaitStatementIndex = awaitIndex + 1 < awaitNodes.length
+        const nextAwaitStatementIndex = awaitIndex + 1 < awaitNodeCount
           ? consequentStatements.findIndex((statement) => _cg().nodeContainsTarget(statement, awaitNodes[awaitIndex + 1]))
           : consequentStatements.length;
         if (previousAwaitStatementIndex >= awaitStatementIndex || nextAwaitStatementIndex <= awaitStatementIndex) {
@@ -83,9 +91,9 @@ function findAsyncIfGuard(machine, suspendPoint) {
           alternateHasAwait: !!_cg().findFirstNonterminal(alternate, 'awaitExpression'),
           ifNode,
           isFirstAwait: awaitIndex === 0,
-          isLastAwait: awaitIndex + 1 === awaitNodes.length,
+          isLastAwait: awaitIndex + 1 === awaitNodeCount,
           preAwaitStatements: consequentStatements.slice(previousAwaitStatementIndex + 1, awaitStatementIndex),
-          postAwaitStatements: awaitIndex + 1 === awaitNodes.length
+          postAwaitStatements: awaitIndex + 1 === awaitNodeCount
             ? consequentStatements.slice(awaitStatementIndex + 1, nextAwaitStatementIndex)
             : []
         };
@@ -250,7 +258,7 @@ function collectAsyncStateLocalFields(machine, compileContext) {
       : null;
     for (const declaration of _cg().extractVariableDeclarations(declarationList)) {
       const name = _cg().extractVariableDeclarationName(declaration);
-      if (!name || !bindings.has(name) || fields.some((field) => field.name === name)) {
+      if (!name || !bindings.has(name) || fields.some((field) => String(field.name) === String(name))) {
         continue;
       }
       const initializer = _cg().extractVariableDeclarationInitializer(declaration);
@@ -272,7 +280,7 @@ function collectAsyncStateLocalFields(machine, compileContext) {
     _cg().walk(statementNode, (node) => {
       if (node && node.kind === 'nonterminal' && node.name === 'variableDeclaration') {
         const name = _cg().extractVariableDeclarationName(node);
-        if (!name || fields.some((field) => field.name === name)) return;
+        if (!name || fields.some((field) => String(field.name) === String(name))) return;
         const initializer = _cg().extractVariableDeclarationInitializer(node);
         fields.push({
           name,
@@ -286,7 +294,7 @@ function collectAsyncStateLocalFields(machine, compileContext) {
       const initializer = _cg().findFirstNonterminal(node, 'initializer');
       const name = bindingIdentifier && _cg().findFirstIdentifierValue(bindingIdentifier);
       const initializerExpression = initializer && _cg().findFirstNonterminal(initializer, 'assignmentExpression');
-      if (!name || !initializerExpression || fields.some((field) => field.name === name)) return;
+      if (!name || !initializerExpression || fields.some((field) => String(field.name) === String(name))) return;
       fields.push({
         name,
         fieldName: `__local_${name}`,
@@ -465,8 +473,8 @@ function emitAsyncStateMachinesCpp(machines, bridgePlanByFunctionName = new Map(
           nextIfBranchMarker += 2;
           ifBranchMarkersByNode.set(guard.ifNode, markers);
         }
-        guard.branchMarker = markers[guard.branchKind];
-        guard.otherBranchMarker = markers[guard.branchKind === 'consequent' ? 'alternate' : 'consequent'];
+        guard.branchMarker = String(guard.branchKind) === 'consequent' ? markers.consequent : markers.alternate;
+        guard.otherBranchMarker = String(guard.branchKind) === 'consequent' ? markers.alternate : markers.consequent;
         ifGuardsBySuspend.set(suspendPoint, guard);
       }
       const loopGuards = findAsyncLoopGuards(machine, suspendPoint);
@@ -489,12 +497,14 @@ function emitAsyncStateMachinesCpp(machines, bridgePlanByFunctionName = new Map(
     }
 
     const paramFields = machine.params.length === 0
-      ? '  // no parameters'
+      ? '  /* no parameters */'
       : machine.params.map((p) => `  ${p.cppType} ${p.name};`).join('\n');
 
     let switchBody = '';
+    let spCount = 0;
+    spCount = machine.suspendPointCount;
 
-    for (let stateIndex = 0; stateIndex <= machine.suspendPointCount; stateIndex += 1) {
+    for (let stateIndex = 0; stateIndex <= spCount; stateIndex += 1) {
       const stateBody = compileContext
         ? lowerAsyncStateStatements(machine, stateIndex, compileContext)
         : { lines: [], suspendPoint: machine.body[stateIndex] || null };
@@ -509,22 +519,25 @@ function emitAsyncStateMachinesCpp(machines, bridgePlanByFunctionName = new Map(
         ? lowerAsyncAwaitResultAssignment(previousSuspendPoint, compileContext)
         : null;
       const previousLoopProgress = previousLoopGuard
-        ? `__sm->__loop_progress_${previousLoopGuard.depth}`
+        ? `__sm->__loop_progress_${previousLoopGuard.depth | 0}`
         : null;
-      switchBody += `    case ${stateIndex}: ${stateIndex === 0 ? '/* initial state */' : `/* resumed after await ${stateIndex} */`}\n`;
+      const si = stateIndex | 0;
+      switchBody += `    case ${si}: ${si === 0 ? '/* initial state */' : `/* resumed after await ${si} */`}\n`;
       const resumeRoutes = exceptionRoutesBySuspend.get(previousSuspendPoint) || [];
       if (resumeRoutes.length > 0) {
         switchBody += `      if (__exc_active()) {\n`;
         if (previousIfGuard) {
           switchBody += `        __sm->__branch = 0;\n`;
         }
-        switchBody += `        __sm->__state = ${resumeRoutes[0].stateId};\n`;
+        let routeStateId = 0;
+        routeStateId = resumeRoutes[0].stateId;
+        switchBody += `        __sm->__state = ${routeStateId | 0};\n`;
         switchBody += `        ${structName}__resume(__sm);\n`;
         switchBody += `        return;\n`;
         switchBody += `      }\n`;
       }
       if (previousIfGuard && (previousIfGuard.isLastAwait || resumedAssignment || previousIfGuard.postAwaitStatements.length > 0)) {
-        switchBody += `      if (__sm->__branch == ${previousIfGuard.branchMarker}) {\n`;
+        switchBody += `      if (__sm->__branch == ${previousIfGuard.branchMarker | 0}) {\n`;
         if (previousIfGuard.isLastAwait && !previousLoopGuard) {
           switchBody += `        __sm->__branch = 0;\n`;
         }
@@ -538,8 +551,8 @@ function emitAsyncStateMachinesCpp(machines, bridgePlanByFunctionName = new Map(
             3,
             { returnTypeCpp: machine.returnValueCppType }
           );
-          for (const line of postAwaitLines) {
-            switchBody += `${line}\n`;
+          for (const stmtLine of postAwaitLines) {
+            switchBody += `${stmtLine}\n`;
           }
         }
         switchBody += `      }\n`;
@@ -548,13 +561,13 @@ function emitAsyncStateMachinesCpp(machines, bridgePlanByFunctionName = new Map(
       }
       if (previousLoopGuard && previousLoopGuard.isLastAwait) {
         const branchRequirement = previousIfGuard
-          ? ` && __sm->__branch == ${previousIfGuard.branchMarker}`
+          ? ` && __sm->__branch == ${previousIfGuard.branchMarker | 0}`
           : '';
         switchBody += `      if (${previousLoopProgress} == 1${branchRequirement}) {\n`;
         const tailControl = getAsyncLoopTailControl(previousLoopGuard.postAwaitStatements);
         const tailStatements = tailControl ? previousLoopGuard.postAwaitStatements.slice(0, -1) : previousLoopGuard.postAwaitStatements;
         for (const statement of tailStatements) {
-          for (const line of _cg().lowerStatementNode(statement, compileContext, 3, { returnTypeCpp: machine.returnValueCppType })) switchBody += `${line}\n`;
+          for (const stmtLine of _cg().lowerStatementNode(statement, compileContext, 3, { returnTypeCpp: machine.returnValueCppType })) switchBody += `${stmtLine}\n`;
         }
         if (previousIfGuard) {
           switchBody += `        __sm->__branch = 0;\n`;
@@ -563,9 +576,9 @@ function emitAsyncStateMachinesCpp(machines, bridgePlanByFunctionName = new Map(
           if (previousParentLoopGuard) {
             switchBody += `        ${previousLoopProgress} = 0;\n`;
             for (const statement of previousParentLoopGuard.postAwaitStatements) {
-              for (const line of _cg().lowerStatementNode(statement, compileContext, 4, { returnTypeCpp: machine.returnValueCppType })) switchBody += `${line}\n`;
+              for (const stmtLine of _cg().lowerStatementNode(statement, compileContext, 4, { returnTypeCpp: machine.returnValueCppType })) switchBody += `${stmtLine}\n`;
             }
-            switchBody += `        __sm->__loop_progress_${previousParentLoopGuard.depth} = 2;\n        __sm->__state = 0;\n        ${structName}__resume(__sm);\n        return;\n      }\n`;
+            switchBody += `        __sm->__loop_progress_${previousParentLoopGuard.depth | 0} = 2;\n        __sm->__state = 0;\n        ${structName}__resume(__sm);\n        return;\n      }\n`;
           } else {
             switchBody += `        ${previousLoopProgress} = 0;\n        __sm->__state = ${stateIndex};\n        ${structName}__resume(__sm);\n        return;\n      }\n`;
           }
@@ -575,11 +588,11 @@ function emitAsyncStateMachinesCpp(machines, bridgePlanByFunctionName = new Map(
       }
       const initializingLoop = stateIndex === 0 && loopGuards.length > 0;
       const entryLoopProgress = loopGuards.length > 0
-        ? `__sm->__loop_progress_${loopGuards[0].depth}`
+        ? `__sm->__loop_progress_${loopGuards[0].depth | 0}`
         : null;
       if (initializingLoop) switchBody += `      if (${entryLoopProgress} == 0) {\n`;
-      for (const line of stateBody.lines) {
-        switchBody += `${line}\n`;
+      for (const stmtLine of stateBody.lines) {
+        switchBody += `${stmtLine}\n`;
       }
       if (initializingLoop) switchBody += `      }\n`;
 
@@ -604,31 +617,33 @@ function emitAsyncStateMachinesCpp(machines, bridgePlanByFunctionName = new Map(
       switchBody += `      /* await checkpoint ${i}${awaitedExprComment} */\n`;
       for (let loopIndex = 0; loopIndex < loopGuards.length; loopIndex += 1) {
         const loopGuard = loopGuards[loopIndex];
-        const activeLoopProgress = `__sm->__loop_progress_${loopGuard.depth}`;
+        const activeLoopProgress = `__sm->__loop_progress_${loopGuard.depth | 0}`;
         const parentLoopGuard = loopGuards[loopIndex - 1] || null;
-        const appendLoopExitRoute = () => {
+        const buildLoopExitRoute = () => {
+          let routeBody = '';
           if (!parentLoopGuard) {
             const exitProgress = loopGuard.kind === 'for' ? 3 : 0;
-            switchBody += `        ${activeLoopProgress} = ${exitProgress};\n        __sm->__state = ${i};\n        ${structName}__resume(__sm);\n        return;\n      }\n`;
-            return;
+            routeBody += `        ${activeLoopProgress} = ${exitProgress};\n        __sm->__state = ${i};\n        ${structName}__resume(__sm);\n        return;\n      }\n`;
+            return routeBody;
           }
-          switchBody += `        ${activeLoopProgress} = 0;\n`;
+          routeBody += `        ${activeLoopProgress} = 0;\n`;
           for (const descendantGuard of loopGuards.slice(loopIndex + 1)) {
-            switchBody += `        __sm->__loop_progress_${descendantGuard.depth} = 0;\n`;
+            routeBody += `        __sm->__loop_progress_${descendantGuard.depth | 0} = 0;\n`;
           }
           for (const statement of parentLoopGuard.postAwaitStatements) {
-            for (const line of _cg().lowerStatementNode(statement, compileContext, 4, { returnTypeCpp: machine.returnValueCppType })) switchBody += `${line}\n`;
+            for (const stmtLine of _cg().lowerStatementNode(statement, compileContext, 4, { returnTypeCpp: machine.returnValueCppType })) routeBody += `${stmtLine}\n`;
           }
-          switchBody += `        __sm->__loop_progress_${parentLoopGuard.depth} = 2;\n        __sm->__state = 0;\n        ${structName}__resume(__sm);\n        return;\n      }\n`;
+          routeBody += `        __sm->__loop_progress_${parentLoopGuard.depth | 0} = 2;\n        __sm->__state = 0;\n        ${structName}__resume(__sm);\n        return;\n      }\n`;
+          return routeBody;
         };
         if (loopGuard.kind === 'while') {
           const loweredCondition = _cg().lowerExpressionValue(loopGuard.condition, compileContext);
           switchBody += `      if (!(${loweredCondition})) {\n`;
-          appendLoopExitRoute();
+          switchBody += buildLoopExitRoute();
           const childLoopGuard = loopGuards[loopIndex + 1] || null;
-          if (childLoopGuard) switchBody += `      if (__sm->__loop_progress_${childLoopGuard.depth} == 0) {\n`;
+          if (childLoopGuard) switchBody += `      if (__sm->__loop_progress_${childLoopGuard.depth | 0} == 0) {\n`;
           for (const statement of loopGuard.preAwaitStatements) {
-            for (const line of _cg().lowerStatementNode(statement, compileContext, 3, { returnTypeCpp: machine.returnValueCppType })) switchBody += `${line}\n`;
+            for (const stmtLine of _cg().lowerStatementNode(statement, compileContext, 3, { returnTypeCpp: machine.returnValueCppType })) switchBody += `${stmtLine}\n`;
           }
           if (childLoopGuard) switchBody += `      }\n`;
           switchBody += `      ${activeLoopProgress} = 1;\n`;
@@ -640,11 +655,11 @@ function emitAsyncStateMachinesCpp(machines, bridgePlanByFunctionName = new Map(
           switchBody += `      if (${activeLoopProgress} == 0) {\n        ${localField} = ${loweredInitializer};\n      }\n`;
           switchBody += `      if (${activeLoopProgress} == 2) {\n        ${loweredIncrement};\n      }\n`;
           switchBody += `      if (!(${loweredCondition})) {\n`;
-          appendLoopExitRoute();
+          switchBody += buildLoopExitRoute();
           const childLoopGuard = loopGuards[loopIndex + 1] || null;
-          if (childLoopGuard) switchBody += `      if (__sm->__loop_progress_${childLoopGuard.depth} == 0) {\n`;
+          if (childLoopGuard) switchBody += `      if (__sm->__loop_progress_${childLoopGuard.depth | 0} == 0) {\n`;
           for (const statement of loopGuard.preAwaitStatements) {
-            for (const line of _cg().lowerStatementNode(statement, compileContext, 3, { returnTypeCpp: machine.returnValueCppType })) switchBody += `${line}\n`;
+            for (const stmtLine of _cg().lowerStatementNode(statement, compileContext, 3, { returnTypeCpp: machine.returnValueCppType })) switchBody += `${stmtLine}\n`;
           }
           if (childLoopGuard) switchBody += `      }\n`;
           switchBody += `      ${activeLoopProgress} = 1;\n`;
@@ -656,7 +671,7 @@ function emitAsyncStateMachinesCpp(machines, bridgePlanByFunctionName = new Map(
           if (loweredCondition !== null) {
             switchBody += `      if (!(${loweredCondition})) {\n`;
             if (ifGuard.alternateHasAwait) {
-              switchBody += `        __sm->__branch = ${ifGuard.otherBranchMarker};\n`;
+              switchBody += `        __sm->__branch = ${ifGuard.otherBranchMarker | 0};\n`;
             } else if (ifGuard.alternate) {
               const alternateLines = _cg().lowerStatementNode(
                 ifGuard.alternate,
@@ -664,8 +679,8 @@ function emitAsyncStateMachinesCpp(machines, bridgePlanByFunctionName = new Map(
                 3,
                 { returnTypeCpp: machine.returnValueCppType }
               );
-              for (const line of alternateLines) {
-                switchBody += `${line}\n`;
+              for (const stmtLine of alternateLines) {
+                switchBody += `${stmtLine}\n`;
               }
             }
             switchBody += `        __sm->__state = ${i};\n`;
@@ -674,7 +689,7 @@ function emitAsyncStateMachinesCpp(machines, bridgePlanByFunctionName = new Map(
             switchBody += `      }\n`;
           }
         } else {
-          switchBody += `      if (__sm->__branch != ${ifGuard.branchMarker}) {\n`;
+          switchBody += `      if (__sm->__branch != ${ifGuard.branchMarker | 0}) {\n`;
           switchBody += `        __sm->__state = ${i};\n`;
           switchBody += `        ${structName}__resume(__sm);\n`;
           switchBody += `        return;\n`;
@@ -687,12 +702,12 @@ function emitAsyncStateMachinesCpp(machines, bridgePlanByFunctionName = new Map(
             3,
             { returnTypeCpp: machine.returnValueCppType }
           );
-          for (const line of preAwaitLines) {
-            switchBody += `${line}\n`;
+          for (const stmtLine of preAwaitLines) {
+            switchBody += `${stmtLine}\n`;
           }
         }
         if (ifGuard.isFirstAwait) {
-          switchBody += `      __sm->__branch = ${ifGuard.branchMarker};\n`;
+          switchBody += `      __sm->__branch = ${ifGuard.branchMarker | 0};\n`;
         }
       }
       switchBody += `      __sm->__state = ${i};\n`;
@@ -717,8 +732,8 @@ function emitAsyncStateMachinesCpp(machines, bridgePlanByFunctionName = new Map(
       switchBody += `      __exc_clear();\n`;
       for (const statement of catchStatements) {
         const loweredCatchLines = _cg().lowerStatementNode(statement, compileContext, 3, { returnTypeCpp: machine.returnValueCppType });
-        for (const line of loweredCatchLines) {
-          switchBody += `${line}\n`;
+        for (const stmtLine of loweredCatchLines) {
+          switchBody += `${stmtLine}\n`;
         }
       }
       const catchContinuationState = entry.postCatchFinallyState
@@ -730,8 +745,14 @@ function emitAsyncStateMachinesCpp(machines, bridgePlanByFunctionName = new Map(
       switchBody += `    }\n`;
     }
     for (const route of syntheticExceptionRouteStates) {
-      switchBody += `    case ${route.stateId}: { /* async exception frame ${route.frameIndex} */\n`;
-      switchBody += `      /* exception frame depth: ${route.frameDepth} */\n`;
+      let rStateId = 0;
+      rStateId = route.stateId;
+      let rFrameIdx = 0;
+      rFrameIdx = route.frameIndex;
+      let rFrameDepth = 0;
+      rFrameDepth = route.frameDepth;
+      switchBody += `    case ${rStateId | 0}: { /* async exception frame ${rFrameIdx | 0} */\n`;
+      switchBody += `      /* exception frame depth: ${rFrameDepth | 0} */\n`;
       for (const entry of route.catchStates) {
         switchBody += `      if (__exc_active() && __exc_matches(__exc_type(), ${entry.handler.typeCode})) {\n`;
         switchBody += `        /* catch handler for ${entry.handler.paramName} (state ${entry.stateId}) */\n`;
@@ -763,8 +784,8 @@ function emitAsyncStateMachinesCpp(machines, bridgePlanByFunctionName = new Map(
       switchBody += `    case ${entry.stateId}: { /* async finally handler */\n`;
       for (const statement of finallyStatements) {
         const loweredFinallyLines = _cg().lowerStatementNode(statement, compileContext, 3, { returnTypeCpp: machine.returnValueCppType });
-        for (const line of loweredFinallyLines) {
-          switchBody += `${line}\n`;
+        for (const stmtLine of loweredFinallyLines) {
+          switchBody += `${stmtLine}\n`;
         }
       }
       switchBody += `      __sm->__state = ${entry.nextStateId};\n`;
@@ -789,18 +810,27 @@ function emitAsyncStateMachinesCpp(machines, bridgePlanByFunctionName = new Map(
     const localFieldAssignments = localFields.map(
       (field) => `  __sm->${field.fieldName} = ${_cg().defaultCppValue(field.cppType)};`
     );
-    const loopProgressDepth = Math.max(
-      0,
-      ...(machine.body || []).map((suspendPoint) => (suspendPoint.loopChain || []).length)
-    );
-    const loopProgressFieldLines = Array.from(
-      { length: loopProgressDepth },
-      (_, depth) => `  int __loop_progress_${depth};`
-    ).join('\n');
-    const loopProgressAssignments = Array.from(
-      { length: loopProgressDepth },
-      (_, depth) => `  __sm->__loop_progress_${depth} = 0;`
-    );
+    let loopProgressDepth = 0;
+    for (const suspendPoint of (machine.body || [])) {
+      const lc = suspendPoint ? suspendPoint.loopChain : null;
+      const chainLen = lc ? (lc.length | 0) : 0;
+      const lg = loopGuardsBySuspend.get(suspendPoint);
+      const guardLen = lg ? (lg.length | 0) : 0;
+      const maxLen = chainLen > guardLen ? chainLen : guardLen;
+      if (maxLen > loopProgressDepth) {
+        loopProgressDepth = maxLen;
+      }
+    }
+    const loopProgressFieldArr = [];
+    const loopProgressAssignments = [];
+    let depth = 0;
+    while (depth < loopProgressDepth) {
+      const d = depth | 0;
+      loopProgressFieldArr.push(`  int __loop_progress_${d};`);
+      loopProgressAssignments.push(`  __sm->__loop_progress_${d} = 0;`);
+      depth += 1;
+    }
+    const loopProgressFieldLines = loopProgressFieldArr.join('\n');
 
     if (compileContext) {
       compileContext.asyncStateLocalFields = previousAsyncStateFields;
@@ -824,7 +854,7 @@ function emitAsyncStateMachinesCpp(machines, bridgePlanByFunctionName = new Map(
       `static void ${structName}__resume(struct ${structName}* __sm) {`,
       paramLocals.join('\n'),
       `  switch (__sm->__state) {`,
-      switchBody.trimRight(),
+      switchBody.replace(/\s+$/, ''),
       `  }`,
       `}`,
       ``,
@@ -1130,28 +1160,27 @@ function generateCpp(inputPath, tree, hostCalls, compileContext) {
   const signatures = _cg().profileStep('_cg().collectHostSignatures', () => _cg().collectHostSignatures(tree, compileContext));
   const hostConstructorSymbols = _cg().profileStep('_cg().collectHostConstructorSymbols', () => _cg().collectHostConstructorSymbols(tree, compileContext));
   const hostDeclMap = new Map();
-  Array.from(signatures.entries())
-    .forEach(([fn, argTypes]) => {
-      if (fn === '__Reflect' || fn === '__maia_this_ptr' || fn === '__const' || fn === '__let') {
-        return;
-      }
-      if (/^___/.test(fn)) {
-        hostDeclMap.set(fn, `extern void* ${fn}(void*, ...);`);
-        return;
-      }
-      if (/__call$/.test(fn)) {
-        const callRet = fn === '__Object__prototype__hasOwnProperty__call' ? 'int' : 'void';
-        hostDeclMap.set(fn, `extern ${callRet} ${fn}(void*, ...);`);
-        return;
-      }
-      if (/__forEach$/.test(fn)) {
-        hostDeclMap.set(fn, `extern void ${fn}(void*, ...);`);
-        return;
-      }
+  for (const [fn, argTypes] of signatures.entries()) {
+    if (fn === '__Reflect' || fn === '__maia_this_ptr' || fn === '__const' || fn === '__let') {
+      continue;
+    }
+    if (/^___/.test(fn)) {
+      hostDeclMap.set(fn, `extern void* ${fn}(void*, ...);`);
+      continue;
+    }
+    if (/__call$/.test(fn)) {
+      const callRet = fn === '__Object__prototype__hasOwnProperty__call' ? 'int' : 'void';
+      hostDeclMap.set(fn, `extern ${callRet} ${fn}(void*, ...);`);
+      continue;
+    }
+    if (/__forEach$/.test(fn)) {
+      hostDeclMap.set(fn, `extern void ${fn}(void*, ...);`);
+      continue;
+    }
 
-      const cppArgs = argTypes.length === 0 ? 'void' : argTypes.map(_cg().cppArgType).join(', ');
-      hostDeclMap.set(fn, `extern ${getHostReturnType(fn, compileContext)} ${fn}(${cppArgs});`);
-    });
+    const cppArgs = argTypes.length === 0 ? 'void' : argTypes.map(_cg().cppArgType).join(', ');
+    hostDeclMap.set(fn, `extern ${getHostReturnType(fn, compileContext)} ${fn}(${cppArgs});`);
+  }
   for (const ctorSymbol of hostConstructorSymbols) {
     if (!hostDeclMap.has(ctorSymbol)) {
       const ctorArgs = ctorSymbol === '__new__WeakMap'

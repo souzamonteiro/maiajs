@@ -177,7 +177,7 @@ function resolveStaticModelFromExpression(expressionNode, targetNode, compileCon
       return finish({ kind: 'null', value: null });
     }
     if (literalLowered !== null && /^-?\d+(\.\d+)?$/.test(literalLowered)) {
-      return finish({ kind: 'number', value: Number(literalLowered) });
+      return finish(makeStaticNumberModel(literalLowered));
     }
   }
 
@@ -635,11 +635,23 @@ function resolveStaticModelFromExpression(expressionNode, targetNode, compileCon
   return finish(null);
 }
 
+function makeStaticNumberModel(rawText) {
+  const text = String(rawText || '');
+  const numericValue = Number(text);
+  if (text.includes('.') || text.includes('e') || text.includes('E')) {
+    return { kind: 'number', value: numericValue, raw: text };
+  }
+  return { kind: 'number', value: numericValue };
+}
+
 function lowerStaticModelToExpression(model) {
   if (!model) {
     return null;
   }
   if (model.kind === 'number') {
+    if (model.raw) {
+      return String(model.raw);
+    }
     return String(Number(model.value));
   }
   if (model.kind === 'bool') {
@@ -684,6 +696,9 @@ function staticModelToJsString(model) {
     return model.value;
   }
   if (model.kind === 'number') {
+    if (model.raw) {
+      return String(model.raw);
+    }
     return String(Number(model.value));
   }
   if (model.kind === 'bool') {
@@ -1260,7 +1275,7 @@ function resolveFlatStaticPrimitiveModel(expressionNode) {
     return { kind: 'string', value: decoded };
   }
   if (/^-?\d+(\.\d+)?$/.test(flattenedText)) {
-    return { kind: 'number', value: Number(flattenedText) };
+    return makeStaticNumberModel(flattenedText);
   }
   if (flattenedText === 'true' || flattenedText === 'false') {
     return { kind: 'bool', value: flattenedText === 'true' ? 1 : 0 };
@@ -1327,9 +1342,10 @@ function resolveStaticPromiseSeedModel(expressionNode, targetNode, scopeModels, 
     if (numericLiteralNode) {
       const terminal = (numericLiteralNode.children || []).find((child) => child && child.kind === 'terminal');
       if (terminal) {
-        const numericValue = Number(terminal.value);
+        const rawText = String(terminal.value || '');
+        const numericValue = Number(rawText);
         if (Number.isFinite(numericValue)) {
-          return { kind: 'number', value: numericValue };
+          return makeStaticNumberModel(rawText);
         }
       }
     }

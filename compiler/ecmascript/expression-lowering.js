@@ -695,7 +695,7 @@ function lowerUnaryExpressionValue(node, compileContext) {
 
 function isFractionalNumericExpression(node) {
   const text = _el().flattenNodeText(node, 64);
-  return new RegExp("^[+-]?(?:\\d+\\.\\d*|\\d*\\.\\d+)(?:[eE][+-]?\\d+)?$").test(text);
+  return new RegExp("^[+-]?(?:\\d+\\.\\d*|\\d*\\.\\d+)(?:[eE][+-]?\\d+)?$").test(text) ? 1 : 0;
 }
 
 function isDynamicHandleMemberExpression(node, compileContext) {
@@ -710,11 +710,9 @@ function isDynamicHandleMemberExpression(node, compileContext) {
 function lowerDynamicHandleMemberAsF64(node, compileContext) {
   const previousType = compileContext.dynamicHandleNumericType;
   compileContext.dynamicHandleNumericType = 'f64';
-  try {
-    return lowerExpressionValue(node, compileContext);
-  } finally {
-    compileContext.dynamicHandleNumericType = previousType;
-  }
+  const result = lowerExpressionValue(node, compileContext);
+  compileContext.dynamicHandleNumericType = previousType;
+  return result;
 }
 
 function getCallExpressionTrailingPropertyName(node) {
@@ -728,10 +726,19 @@ function getCallExpressionTrailingPropertyNames(node) {
     : _el().findFirstNonterminal(node, 'callExpression');
   if (!callNode) return [];
   const children = callNode.children || [];
-  const argsIndex = children.findIndex((child) => child && child.kind === 'nonterminal' && child.name === 'arguments');
+  let argsIndex = -1;
+  for (let i = 0; i < children.length; i += 1) {
+    const child = children[i];
+    if (child && String(child.kind) === 'nonterminal' && String(child.name) === 'arguments') {
+      argsIndex = i;
+      break;
+    }
+  }
   if (argsIndex < 0) return [];
   const names = [];
-  for (let index = argsIndex + 1; index + 1 < children.length; index += 2) {
+  let index = 0;
+  index = argsIndex + 1;
+  for (; index + 1 < children.length; index += 2) {
     if (!children[index] || children[index].kind !== 'terminal' || children[index].value !== '.') {
       break;
     }
@@ -743,43 +750,37 @@ function getCallExpressionTrailingPropertyNames(node) {
 }
 
 function isDynamicHandleMethodCall(node, compileContext) {
-  return getCallExpressionTrailingPropertyName(node) === null
+  return !getCallExpressionTrailingPropertyName(node)
     && getDynamicHandleMethodCallInfo(node, compileContext) !== null;
 }
 
 function isDynamicHandleMethodPropertyCall(node, compileContext) {
-  return getCallExpressionTrailingPropertyName(node) !== null
+  return Boolean(getCallExpressionTrailingPropertyName(node))
     && getDynamicHandleMethodCallInfo(node, compileContext) !== null;
 }
 
 function lowerDynamicHandleMethodPropertyAsF64(node, compileContext) {
   const previousType = compileContext.dynamicHandleNumericType;
   compileContext.dynamicHandleNumericType = 'f64';
-  try {
-    return lowerExpressionValue(node, compileContext);
-  } finally {
-    compileContext.dynamicHandleNumericType = previousType;
-  }
+  const result = lowerExpressionValue(node, compileContext);
+  compileContext.dynamicHandleNumericType = previousType;
+  return result;
 }
 
 function lowerDynamicHandleMethodPropertyAsString(node, compileContext) {
   const previousType = compileContext.dynamicHandleMethodPropertyResultType;
   compileContext.dynamicHandleMethodPropertyResultType = 'string';
-  try {
-    return lowerExpressionValue(node, compileContext);
-  } finally {
-    compileContext.dynamicHandleMethodPropertyResultType = previousType;
-  }
+  const result = lowerExpressionValue(node, compileContext);
+  compileContext.dynamicHandleMethodPropertyResultType = previousType;
+  return result;
 }
 
 function lowerDynamicHandleMethodAsNumeric(node, compileContext, numericType) {
   const previousType = compileContext.dynamicHandleMethodResultType;
   compileContext.dynamicHandleMethodResultType = numericType;
-  try {
-    return lowerExpressionValue(node, compileContext);
-  } finally {
-    compileContext.dynamicHandleMethodResultType = previousType;
-  }
+  const result = lowerExpressionValue(node, compileContext);
+  compileContext.dynamicHandleMethodResultType = previousType;
+  return result;
 }
 
 function lowerDynamicHandleMethodAsString(node, compileContext) {
@@ -833,7 +834,7 @@ function tryLowerDynamicHandleAggregateValue(node, compileContext) {
   if (!Array.isArray(compileContext._preludeStatements)) {
     compileContext._preludeStatements = [];
   }
-  if (compileContext._dynamicAggregateTempCount === undefined) {
+  if (!compileContext._dynamicAggregateTempCount) {
     compileContext._dynamicAggregateTempCount = 0;
   }
 
@@ -870,7 +871,9 @@ function tryLowerDynamicHandleAggregateValue(node, compileContext) {
       if (lowered === null) return null;
       operations.push(lowered);
     }
-    const tempName = `__async_aggregate_tmp${compileContext._dynamicAggregateTempCount++}`;
+    const nextAggregateIdx = compileContext._dynamicAggregateTempCount | 0;
+    compileContext._dynamicAggregateTempCount = nextAggregateIdx + 1;
+    const tempName = `__async_aggregate_tmp${nextAggregateIdx}`;
     compileContext._preludeStatements.push('__async_handle_aggregate_begin_array();');
     for (const operation of operations) compileContext._preludeStatements.push(`${operation};`);
     compileContext._preludeStatements.push(`int ${tempName} = __async_handle_aggregate_end();`);
@@ -884,7 +887,9 @@ function tryLowerDynamicHandleAggregateValue(node, compileContext) {
     if (lowered === null) return null;
     operations.push(lowered);
   }
-  const tempName = `__async_aggregate_tmp${compileContext._dynamicAggregateTempCount++}`;
+  const nextAggregateIdx = compileContext._dynamicAggregateTempCount | 0;
+  compileContext._dynamicAggregateTempCount = nextAggregateIdx + 1;
+  const tempName = `__async_aggregate_tmp${nextAggregateIdx}`;
   compileContext._preludeStatements.push('__async_handle_aggregate_begin_object();');
   for (const operation of operations) compileContext._preludeStatements.push(`${operation};`);
   compileContext._preludeStatements.push(`int ${tempName} = __async_handle_aggregate_end();`);
@@ -1204,8 +1209,10 @@ function lowerInfixExpressionValue(node, compileContext) {
   }
 
   if (parts.length === 3 && ['==', '!=', '<', '<=', '>', '>='].includes(parts[1])) {
-    for (const [dynamicIndex, otherIndex] of [[0, 1], [1, 0]]) {
-      if (!isFractionalNumericExpression(operandNodes[otherIndex])
+    for (let dynamicIndex = 0; dynamicIndex < 2; dynamicIndex += 1) {
+      const otherIndex = dynamicIndex === 0 ? 1 : 0;
+      const isFrac = isFractionalNumericExpression(operandNodes[otherIndex]) | 0;
+      if (!isFrac
         || !isDynamicHandleMemberExpression(operandNodes[dynamicIndex], compileContext)) {
         continue;
       }
@@ -1214,7 +1221,8 @@ function lowerInfixExpressionValue(node, compileContext) {
         parts[dynamicIndex * 2] = loweredF64;
       }
     }
-    for (const [dynamicIndex, otherIndex] of [[0, 1], [1, 0]]) {
+    for (let dynamicIndex = 0; dynamicIndex < 2; dynamicIndex += 1) {
+      const otherIndex = dynamicIndex === 0 ? 1 : 0;
       if (!isDynamicHandleMethodCall(operandNodes[dynamicIndex], compileContext)) continue;
       if (operatorTokens.includes('===') || operatorTokens.includes('!==')) {
         if (_el().inferExprType(operandNodes[otherIndex], compileContext) === 'string') {
@@ -1226,13 +1234,15 @@ function lowerInfixExpressionValue(node, compileContext) {
           }
         }
       }
-      const numericType = isFractionalNumericExpression(operandNodes[otherIndex]) ? 'f64' : 'i32';
+      const isFrac = isFractionalNumericExpression(operandNodes[otherIndex]) | 0;
+      const numericType = isFrac ? 'f64' : 'i32';
       const loweredNumeric = lowerDynamicHandleMethodAsNumeric(operandNodes[dynamicIndex], compileContext, numericType);
       if (loweredNumeric !== null) {
         parts[dynamicIndex * 2] = loweredNumeric;
       }
     }
-    for (const [dynamicIndex, otherIndex] of [[0, 1], [1, 0]]) {
+    for (let dynamicIndex = 0; dynamicIndex < 2; dynamicIndex += 1) {
+      const otherIndex = dynamicIndex === 0 ? 1 : 0;
       if (!(operatorTokens.includes('===') || operatorTokens.includes('!=='))
         || !isDynamicHandleMethodPropertyCall(operandNodes[dynamicIndex], compileContext)
         || _el().inferExprType(operandNodes[otherIndex], compileContext) !== 'string') {
@@ -1245,8 +1255,10 @@ function lowerInfixExpressionValue(node, compileContext) {
         return operatorTokens.includes('!==') ? `(!${equals})` : equals;
       }
     }
-    for (const [dynamicIndex, otherIndex] of [[0, 1], [1, 0]]) {
-      if (!isFractionalNumericExpression(operandNodes[otherIndex])
+    for (let dynamicIndex = 0; dynamicIndex < 2; dynamicIndex += 1) {
+      const otherIndex = dynamicIndex === 0 ? 1 : 0;
+      const isFrac = isFractionalNumericExpression(operandNodes[otherIndex]) | 0;
+      if (!isFrac
         || !isDynamicHandleMethodPropertyCall(operandNodes[dynamicIndex], compileContext)) {
         continue;
       }

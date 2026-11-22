@@ -2793,14 +2793,34 @@ function extractStringLiteralValue(node) {
     return '';
   }
 
-  try {
-    return JSON.parse(normalized);
-  } catch (_) {
-    if (normalized.length < 2) {
-      return '';
-    }
-    return normalized.slice(1, -1);
+  if (normalized.length < 2) {
+    return '';
   }
+  const inner = normalized.slice(1, -1);
+  if (!inner.includes('\\')) {
+    return inner;
+  }
+  let out = '';
+  for (let i = 0; i < inner.length; i += 1) {
+    const ch = inner.charAt(i);
+    if (ch === '\\' && i + 1 < inner.length) {
+      const next = inner.charAt(i + 1);
+      i += 1;
+      if (next === 'n') out += '\n';
+      else if (next === 'r') out += '\r';
+      else if (next === 't') out += '\t';
+      else if (next === 'b') out += '\b';
+      else if (next === 'f') out += '\f';
+      else if (next === '\\') out += '\\';
+      else if (next === '"') out += '"';
+      else if (next === "'") out += "'";
+      else if (next === '0') out += '\0';
+      else out += next;
+    } else {
+      out += ch;
+    }
+  }
+  return out;
 }
 
 function collectAdditiveStringPieces(node, out) {
