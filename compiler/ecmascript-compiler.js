@@ -3522,6 +3522,12 @@ function getCollectorRoot(c) {
   return c ? c.root : null;
 }
 
+function buildAsyncIRWithContext(tree, compileContext) {
+  return buildAsyncIR(tree, {
+    lowerAwaitOperand: (node) => lowerExpressionValue(node, compileContext)
+  });
+}
+
 function compileCliMain() {
   const options = parseArgs(process.argv.slice(2));
   const inputPath = path.resolve(options.file);
@@ -3568,9 +3574,7 @@ function compileCliMain() {
   }
 
   if (options.irJsonOut) {
-    const asyncIr = profileStep('ir.buildAsyncIR', () => buildAsyncIR(tree, {
-      lowerAwaitOperand: (node) => lowerExpressionValue(node, compileContext)
-    }));
+    const asyncIr = profileStep('ir.buildAsyncIR', () => buildAsyncIRWithContext(tree, compileContext));
     const resumeBridges = profileStep('ir.buildAsyncRuntimeBridgePlan', () => buildAsyncRuntimeBridgePlan(asyncIr.asyncFunctions));
     const ir = {
       version: 1,

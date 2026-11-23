@@ -406,9 +406,13 @@ function collectEnclosingLoopChain(target, root) {
   const ancestors = getNodeAncestors(root, target);
   for (const node of ancestors) {
     if (node && String(node.kind) === 'nonterminal' && String(node.name) === 'iterationStatement') {
-      const loopToken = (node.children || []).find((child) => child && child.kind === 'terminal' && (child.value === 'for' || child.value === 'while'));
-      if (loopToken) {
-        chain.push({ kind: loopToken.value });
+      const children = node.children || [];
+      for (let ci = 0; ci < children.length; ci += 1) {
+        const child = children[ci];
+        if (child && String(child.kind) === 'terminal' && (String(child.value) === 'for' || String(child.value) === 'while')) {
+          chain.push({ kind: child.value });
+          break;
+        }
       }
     }
   }
