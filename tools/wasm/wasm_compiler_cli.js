@@ -43,10 +43,15 @@ function readCStr(ptr) {
 
 function writeCStr(str) {
   const bytes = Buffer.from(String(str) + '\0', 'utf8');
-  const p = nextPtr;
-  nextPtr = (nextPtr + bytes.length + 7) & ~7;
-  if (p + bytes.length > memRef.buffer.byteLength) {
-    memRef.grow(Math.ceil((p + bytes.length - memRef.buffer.byteLength) / 65536) + 4);
+  let p;
+  if (instRef && typeof instRef.exports.__malloc === 'function') {
+    p = Number(instRef.exports.__malloc(BigInt(bytes.length))) >>> 0;
+  } else {
+    p = nextPtr;
+    nextPtr = (nextPtr + bytes.length + 7) & ~7;
+    if (p + bytes.length > memRef.buffer.byteLength) {
+      memRef.grow(Math.ceil((p + bytes.length - memRef.buffer.byteLength) / 65536) + 4);
+    }
   }
   new Uint8Array(memRef.buffer).set(bytes, p);
   return p;
@@ -75,6 +80,14 @@ function allocAstNode(node) {
 
 const env = new Proxy({}, {
   get(_, k) {
+    if (k === '__maia_grow_mem') return (needed) => {
+      const cur = memRef.buffer.byteLength;
+      const need = Number(needed) >>> 0;
+      if (need > cur) {
+        memRef.grow(Math.ceil((need - cur) / 65536) + 64);
+      }
+      return memRef.buffer.byteLength;
+    };
     if (k === '__malloc') return (sz) => {
       const p = nextPtr;
       nextPtr = (nextPtr + Number(sz) + 7) & ~7;
