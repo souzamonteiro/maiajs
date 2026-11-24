@@ -417,7 +417,7 @@ function collectEnclosingLoopChain(target, root) {
     }
   }
   const reversed = [];
-  for (let idx = (chain.length | 0) - 1; idx >= 0; idx -= 1) {
+  for (let idx = chain.length - 1; idx >= 0; idx -= 1) {
     reversed.push(chain[idx]);
   }
   return reversed;

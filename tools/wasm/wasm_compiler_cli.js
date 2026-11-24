@@ -10,8 +10,10 @@ const astUtils = require(path.join(compilerDir, 'ecmascript/ast-utils'));
 const args = process.argv.slice(2);
 const fileIdx = args.indexOf('--file');
 const cppOutIdx = args.indexOf('--cpp-out');
+const irJsonOutIdx = args.indexOf('--ir-json-out');
 const inputFile = fileIdx >= 0 ? args[fileIdx + 1] : null;
 const cppOutFile = cppOutIdx >= 0 ? args[cppOutIdx + 1] : null;
+const irJsonOutFile = irJsonOutIdx >= 0 ? args[irJsonOutIdx + 1] : null;
 if (!inputFile) {
   console.error('Missing --file');
   process.exit(1);
@@ -213,6 +215,47 @@ const env = new Proxy({}, {
   }
 });
 
+function wasmValToJs(val, keyHint = '', seen = new Map()) {
+  const n = Number(val);
+  if (n === 0) {
+    if (keyHint === 'awaitedExpr' || keyHint === 'paramName' || keyHint === 'returnExpr') return null;
+    return 0;
+  }
+  if (n > 0 && n < 1024) return n;
+  if (seen.has(n)) return seen.get(n);
+  if (n % 4 === 0 && n + 16 <= memRef.buffer.byteLength) {
+    const view = new Int32Array(memRef.buffer);
+    const tag = view[n >> 2];
+    if (tag === 1) {
+      const obj = {};
+      seen.set(n, obj);
+      const dv = new DataView(memRef.buffer);
+      for (let i = 0; i < 8; i++) {
+        const kPtr = dv.getUint32(n + 16 + i * 4, true);
+        if (!kPtr) continue;
+        const key = readCStr(kPtr);
+        if (key.startsWith('__maia_weakmap_')) continue;
+        const vVal = dv.getBigInt64(n + 48 + i * 8, true);
+        obj[key] = wasmValToJs(vVal, key, seen);
+      }
+      return obj;
+    }
+    if (tag === 2) {
+      const len = instRef.exports.maia_runtime_value_length__pv(n);
+      if (len >= 0 && len < 1000000) {
+        const arr = [];
+        seen.set(n, arr);
+        for (let i = 0; i < len; i++) {
+          const item = instRef.exports.maia_runtime_value_get_index__pvi(n, i);
+          arr.push(wasmValToJs(item, '', seen));
+        }
+        return arr;
+      }
+    }
+  }
+  return readCStr(n);
+}
+
 (async () => {
   const src = fs.readFileSync(inputFile, 'utf8');
   const collector = new ParseTreeCollector();
@@ -233,12 +276,43 @@ const env = new Proxy({}, {
   }
   const ctxPtr = instance.exports.buildCompileContext__pvpvpv(treePtr, 0, optionsPtr);
   const hostCallsPtr = instance.exports.extractHostCallsFromTree__pvpv(treePtr, ctxPtr);
-  const cppPtr = instance.exports.generateCpp__dpvpvpv(writeCStr(inputFile), treePtr, hostCallsPtr, ctxPtr);
-  const cpp = readCStr(cppPtr);
-  if (cppOutFile) {
-    fs.mkdirSync(path.dirname(path.resolve(cppOutFile)), { recursive: true });
-    fs.writeFileSync(cppOutFile, cpp, 'utf8');
-  } else {
-    process.stdout.write(cpp);
+
+  if (irJsonOutFile) {
+    const asyncIrPtr = instance.exports.buildAsyncIRWithContext__pvpv(treePtr, ctxPtr);
+    const asyncFnsPtr = Number(instRef.exports.maia_runtime_value_get_property__pvpv(asyncIrPtr, writeCStr('asyncFunctions')));
+    const resumeBridgesPtr = instance.exports.buildAsyncRuntimeBridgePlan__pv(asyncFnsPtr);
+    const hostRegPtr = Number(instRef.exports.maia_runtime_value_get_property__pvpv(ctxPtr, writeCStr('hostRegistry')));
+    const strategyPtr = hostRegPtr ? instRef.exports.HostRegistry_meth_strategy__pv(hostRegPtr) : 0;
+    const mappingsPtr = hostRegPtr ? instRef.exports.HostRegistry_meth_listMappings__pv(hostRegPtr) : 0;
+    const ir = {
+      version: 1,
+      kind: 'placeholder-ir',
+      source: inputFile,
+      hostInterop: {
+        strategy: strategyPtr ? wasmValToJs(strategyPtr) : { mode: 'dynamic-prefix', hostPrefix: '__', separator: '__' },
+        mappings: mappingsPtr ? wasmValToJs(mappingsPtr) : [],
+        detectedCalls: wasmValToJs(hostCallsPtr)
+      },
+      asyncIR: wasmValToJs(asyncIrPtr),
+      asyncRuntime: {
+        resumeBridges: wasmValToJs(resumeBridgesPtr)
+      },
+      notes: [
+        'Replace with semantic/lowering pipeline described in docs/ECMAScript_Compiler_Architecture.md'
+      ]
+    };
+    fs.mkdirSync(path.dirname(path.resolve(irJsonOutFile)), { recursive: true });
+    fs.writeFileSync(irJsonOutFile, JSON.stringify(ir, null, 2) + '\n', 'utf8');
+  }
+
+  if (cppOutFile || !irJsonOutFile) {
+    const cppPtr = instance.exports.generateCpp__dpvpvpv(writeCStr(inputFile), treePtr, hostCallsPtr, ctxPtr);
+    const cpp = readCStr(cppPtr);
+    if (cppOutFile) {
+      fs.mkdirSync(path.dirname(path.resolve(cppOutFile)), { recursive: true });
+      fs.writeFileSync(cppOutFile, cpp, 'utf8');
+    } else {
+      process.stdout.write(cpp);
+    }
   }
 })();
