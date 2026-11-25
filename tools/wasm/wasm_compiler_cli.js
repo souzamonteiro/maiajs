@@ -25,8 +25,8 @@ let instRef = null;
 let nextPtr = 2097152;
 const ptrToAst = new Map();
 const astToPtr = new Map();
-const regexTable = new Map();
-let nextRegexId = 1;
+const regexList = [null];
+const regexCache = new Map();
 const calledUnimpl = new Map();
 let currentTree = null;
 
@@ -199,20 +199,31 @@ const env = new Proxy({}, {
       return writeCStr(parts.join(sep));
     };
     if (k === '__maiaregex__new') return (patPtr, flagsPtr) => {
-      const id = nextRegexId++;
-      regexTable.set(id, new RegExp(readCStr(patPtr), readCStr(flagsPtr)));
+      const pat = readCStr(patPtr);
+      const flags = readCStr(flagsPtr);
+      const key = `${pat}\0${flags}`;
+      const cached = regexCache.get(key);
+      if (cached !== undefined) return cached;
+      const id = regexList.length;
+      regexList.push(new RegExp(pat, flags));
+      regexCache.set(key, id);
       return id;
     };
     if (k === '__maiaregex__test') return (id, strPtr) => {
-      const re = regexTable.get(id);
-      return re && re.test(readCStr(strPtr)) ? 1 : 0;
+      const re = regexList[id];
+      if (!re) return 0;
+      if (re.global || re.sticky) re.lastIndex = 0;
+      return re.test(readCStr(strPtr)) ? 1 : 0;
     };
     if (k === '__maiaregex__replace') return (strPtr, id, replPtr) => {
-      const re = regexTable.get(id);
-      return writeCStr(re ? readCStr(strPtr).replace(re, readCStr(replPtr)) : readCStr(strPtr));
+      const re = regexList[id];
+      if (!re) return strPtr;
+      if (re.global || re.sticky) re.lastIndex = 0;
+      return writeCStr(readCStr(strPtr).replace(re, readCStr(replPtr)));
     };
     if (k === '__maiaregex__match') return (strPtr, id) => {
-      const re = regexTable.get(id);
+      const re = regexList[id];
+      if (re && (re.global || re.sticky)) re.lastIndex = 0;
       const m = re ? readCStr(strPtr).match(re) : null;
       if (!m) return 0;
       const arr = instRef.exports.maia_runtime_alloc_value__iiii(2, m.length, 0, 0);
