@@ -271,6 +271,8 @@ function getAstCollectors() {
   if (!_astCollectors) {
     _astCollectors = createAstCollectors({
       walk,
+      extractPathFromMemberExpression,
+      extractDirectNewClassInfo,
       findFirstIdentifierValue,
       findFirstNonterminal,
       extractPathFromMemberExpression,
@@ -938,6 +940,8 @@ function getStaticModel() {
       flattenNodeText,
       hasNonterminal,
       nodeContainsTarget,
+      extractPathFromMemberExpression,
+      extractDirectNewClassInfo,
       findFirstIdentifierValue,
       findNodePath,
       findFirstTerminalByToken,
@@ -2423,6 +2427,8 @@ function getTypeInference() {
   if (!_typeInference) {
     _typeInference = createTypeInference({
       walk,
+      extractPathFromMemberExpression,
+      extractDirectNewClassInfo,
       findFirstIdentifierValue,
       findFirstNonterminal,
       findFirstTerminalByToken,
@@ -2856,6 +2862,8 @@ function getLiteralLambdaLowering() {
   if (!_literalLambdaLowering) {
     _literalLambdaLowering = createLiteralLambdaLowering({
       walk,
+      extractPathFromMemberExpression,
+      extractDirectNewClassInfo,
       findFirstIdentifierValue,
       findNodePath,
       nodeContainsTarget,
@@ -2933,6 +2941,8 @@ function getExpressionLowering() {
     _expressionLowering = createExpressionLowering({
       walk,
       flattenNodeText,
+      extractPathFromMemberExpression,
+      extractDirectNewClassInfo,
       findFirstIdentifierValue,
       findFirstNonterminal,
       closures,
@@ -3046,6 +3056,8 @@ function getCallLowering() {
     _callLowering = createCallLowering({
       walk,
       flattenNodeText,
+      extractPathFromMemberExpression,
+      extractDirectNewClassInfo,
       findFirstIdentifierValue,
       findNodePath,
       findFirstNonterminal,
@@ -3272,6 +3284,8 @@ function getStatementLowering() {
     _statementLowering = createStatementLowering({
       walk,
       flattenNodeText,
+      extractPathFromMemberExpression,
+      extractDirectNewClassInfo,
       findFirstIdentifierValue,
       findFirstNonterminal,
       closures,
@@ -3392,6 +3406,8 @@ let _cppEmitters = null;
 function getCppEmitters() {
   if (!_cppEmitters) {
     _cppEmitters = createCppEmitters({
+      extractPathFromMemberExpression,
+      extractDirectNewClassInfo,
       findFirstIdentifierValue,
       findFirstNonterminal,
       nodeContainsTarget,
@@ -3465,6 +3481,8 @@ function getCppCodegen() {
       atomics,
       collections,
       walk,
+      extractPathFromMemberExpression,
+      extractDirectNewClassInfo,
       findFirstIdentifierValue,
       nodeContainsTarget,
       findFirstNonterminal,

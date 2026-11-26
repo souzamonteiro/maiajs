@@ -3,8 +3,6 @@
 const fs = require('fs');
 const path = require('path');
 const compilerDir = path.resolve(__dirname, '../../compiler');
-const Parser = require(path.join(compilerDir, 'ecmascript-parser'));
-const { ParseTreeCollector } = require(path.join(compilerDir, 'parse-tree-collector'));
 const astUtils = require(path.join(compilerDir, 'ecmascript/ast-utils'));
 
 const args = process.argv.slice(2);
@@ -29,16 +27,18 @@ const regexList = [null];
 const regexCache = new Map();
 const calledUnimpl = new Map();
 let currentTree = null;
+let idxKeyPtr = 0;
+let lastMatchStrPtr = 0;
+let lastMatchStr = '';
 
 function readCStr(ptr) {
   if (!ptr || !memRef) return '';
   const mem = new Uint8Array(memRef.buffer);
-  let out = '';
-  let p = ptr >>> 0;
-  while (p < mem.length && mem[p] !== 0) {
-    out += String.fromCharCode(mem[p++]);
-  }
-  return out;
+  const p = ptr >>> 0;
+  if (p >= mem.length) return '';
+  const end = mem.indexOf(0, p);
+  const stop = end === -1 ? mem.length : end;
+  return Buffer.from(memRef.buffer, p, stop - p).toString('utf8');
 }
 
 function writeCStr(str) {
@@ -160,6 +160,7 @@ const env = new Proxy({}, {
       if (p > 0 && p < 4096) return writeCStr(String(p));
       return p;
     };
+    if (k === '__String__fromCharCode') return (c) => writeCStr(String.fromCharCode(Number(c) & 0xffff));
     if (k === '__JSON__stringify') return (p) => {
       if (!p) return writeCStr('null');
       if (p > 0 && p < 16) return writeCStr(String(p));
@@ -183,10 +184,20 @@ const env = new Proxy({}, {
       return arr;
     };
     if (k === '__maia_str_slice') return (strPtr, start, end, hasEnd) => {
-      const s = readCStr(strPtr);
-      const st = Number(start) | 0;
-      const en = Number(end) | 0;
-      return writeCStr(hasEnd ? s.slice(st, en) : s.slice(st));
+      if (!strPtr || !memRef) return writeCStr('');
+      const mem = new Uint8Array(memRef.buffer);
+      const p = strPtr >>> 0;
+      if (p >= mem.length) return writeCStr('');
+      const zero = mem.indexOf(0, p);
+      const byteLen = (zero === -1 ? mem.length : zero) - p;
+      let st = Number(start) | 0;
+      let en = hasEnd ? (Number(end) | 0) : byteLen;
+      if (st < 0) st = Math.max(0, byteLen + st);
+      if (en < 0) en = Math.max(0, byteLen + en);
+      if (st > byteLen) st = byteLen;
+      if (en > byteLen) en = byteLen;
+      if (en < st) en = st;
+      return writeCStr(Buffer.from(memRef.buffer, p + st, en - st).toString('utf8'));
     };
     if (k === '__maia_array_join') return (arrPtr, sepPtr) => {
       const len = instRef.exports.maia_runtime_value_length__pv(arrPtr);
@@ -223,13 +234,24 @@ const env = new Proxy({}, {
     };
     if (k === '__maiaregex__match') return (strPtr, id) => {
       const re = regexList[id];
-      if (re && (re.global || re.sticky)) re.lastIndex = 0;
-      const m = re ? readCStr(strPtr).match(re) : null;
+      if (!re) return 0;
+      if (re.global || re.sticky) re.lastIndex = 0;
+      let s;
+      if (strPtr === lastMatchStrPtr) {
+        s = lastMatchStr;
+      } else {
+        s = readCStr(strPtr);
+        lastMatchStrPtr = strPtr;
+        lastMatchStr = s;
+      }
+      const m = s.match(re);
       if (!m) return 0;
       const arr = instRef.exports.maia_runtime_alloc_value__iiii(2, m.length, 0, 0);
       for (let i = 0; i < m.length; i++) {
         instRef.exports.maia_runtime_value_set_index__pvil(arr, i, BigInt(m[i] ? writeCStr(m[i]) : 0));
       }
+      if (!idxKeyPtr) idxKeyPtr = writeCStr('index');
+      instRef.exports.maia_runtime_value_set_property__pvpvl(arr, idxKeyPtr, BigInt(m.index || 0));
       return arr;
     };
     return (...args) => {
@@ -282,10 +304,6 @@ function wasmValToJs(val, keyHint = '', seen = new Map()) {
 
 (async () => {
   const src = fs.readFileSync(inputFile, 'utf8');
-  const collector = new ParseTreeCollector();
-  const parser = new Parser(src, collector);
-  collector.parse(parser, src);
-  currentTree = collector.root;
 
   const { instance } = await WebAssembly.instantiate(wasmBytes, { env });
   instRef = instance;
@@ -293,7 +311,19 @@ function wasmValToJs(val, keyHint = '', seen = new Map()) {
   memRef.grow(64);
   try { instance.exports.main(); } catch (e) {}
 
-  const treePtr = allocAstNode(currentTree);
+  const ptcPtr = Number(instance.exports.__malloc(256n));
+  instance.exports.ParseTreeCollector_ctor_init__pv(ptcPtr);
+  const parserPtr = Number(instance.exports.__malloc(256n));
+  instance.exports.Parser_ctor_init__pvii(parserPtr, writeCStr(src), ptcPtr);
+  const parsedOk = instance.exports.Parser_meth_parseprogram__pv(parserPtr);
+  if (!parsedOk) {
+    const errMsg = readCStr(instance.exports.Parser_meth_getErrorMessage__pv(parserPtr));
+    throw new Error(`Parse failed for ${inputFile}: ${errMsg}`);
+  }
+  const treePtr = new DataView(memRef.buffer).getInt32(ptcPtr + 4, true);
+  if (!treePtr) {
+    throw new Error(`Parse failed for ${inputFile}: missing parse tree root`);
+  }
   const optionsPtr = instance.exports.maia_runtime_alloc_value__iiii(1, 0, 0, 0);
   if (args.includes('--strict-lowering')) {
     instRef.exports.maia_runtime_value_set_property__pvpvl(optionsPtr, writeCStr('strictLowering'), 1n);

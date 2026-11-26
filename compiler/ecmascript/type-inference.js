@@ -140,13 +140,24 @@ function _inferExprTypeUncached(node, compileContext = null) {
   }
   if (_ti().EXPR_PASSTHROUGH_NODES.has(node.name)) {
     const ntc = (node.children || []).filter((c) => c.kind === 'nonterminal');
-    return ntc.length === 1 ? inferExprType(ntc[0], compileContext) : 'any';
+    if (ntc.length === 1 && !(node.children || []).some((c) => c && c.kind === 'terminal' && (c.value === '.' || c.value === '['))) {
+      return inferExprType(ntc[0], compileContext);
+    }
+    if (node.name !== 'memberExpression' && node.name !== 'memberExpressionNoIn') {
+      return 'any';
+    }
   }
   if (node.name === 'callExpression') {
     const { memberExprNode, argExprs } = _ti().extractCallExpressionMemberAndArgs(node);
     const pathSegments = memberExprNode ? _ti().extractPathFromMemberExpression(memberExprNode) : null;
     const memberChildren = memberExprNode ? (memberExprNode.children || []) : [];
-    const directPropertyIndex = memberChildren.findIndex((child) => child && child.kind === 'terminal' && child.value === '.');
+    let directPropertyIndex = -1;
+    for (let i = memberChildren.length - 1; i >= 0; i -= 1) {
+      if (memberChildren[i] && memberChildren[i].kind === 'terminal' && memberChildren[i].value === '.') {
+        directPropertyIndex = i;
+        break;
+      }
+    }
     const directPropertyNode = directPropertyIndex >= 0 ? memberChildren[directPropertyIndex + 1] : null;
     const directPropertyName = directPropertyNode ? _ti().findFirstIdentifierValue(directPropertyNode) : null;
     if (directPropertyName === 'padStart' || directPropertyName === 'padEnd' || directPropertyName === 'join' || directPropertyName === 'slice' || directPropertyName === 'substring' || directPropertyName === 'replace' || directPropertyName === 'trim') {
@@ -220,10 +231,32 @@ function _inferExprTypeUncached(node, compileContext = null) {
     }
     return 'any';
   }
+  if (node.name === 'updateExpression') {
+    const hasIncDec = (node.children || []).some((c) => c && c.kind === 'terminal' && (c.value === '++' || c.value === '--'));
+    if (hasIncDec) {
+      return 'number';
+    }
+    const ntc = (node.children || []).filter((c) => c && c.kind === 'nonterminal');
+    if (ntc.length === 1) {
+      return inferExprType(ntc[0], compileContext);
+    }
+  }
+  if (node.name === 'leftHandSideExpression') {
+    const ntc = (node.children || []).filter((c) => c && c.kind === 'nonterminal');
+    if (ntc.length === 1) {
+      return inferExprType(ntc[0], compileContext);
+    }
+  }
   if (node.name === 'newExpression' || node.name === 'memberExpression') {
     const hasNewToken = (node.children || []).some((c) => c && c.kind === 'terminal' && c.value === 'new');
     if (hasNewToken) {
       return 'object';
+    }
+    if (node.name === 'newExpression') {
+      const ntc = (node.children || []).filter((c) => c && c.kind === 'nonterminal');
+      if (ntc.length === 1) {
+        return inferExprType(ntc[0], compileContext);
+      }
     }
   }
   if (node.name === 'memberExpression') {
@@ -237,7 +270,13 @@ function _inferExprTypeUncached(node, compileContext = null) {
     }
 
     const memberChildren = node.children || [];
-    const directPropertyIndex = memberChildren.findIndex((child) => child && child.kind === 'terminal' && child.value === '.');
+    let directPropertyIndex = -1;
+    for (let i = memberChildren.length - 1; i >= 0; i -= 1) {
+      if (memberChildren[i] && memberChildren[i].kind === 'terminal' && memberChildren[i].value === '.') {
+        directPropertyIndex = i;
+        break;
+      }
+    }
     const directPropertyNode = directPropertyIndex >= 0 ? memberChildren[directPropertyIndex + 1] : null;
     const directPropertyName = directPropertyNode ? _ti().findFirstIdentifierValue(directPropertyNode) : null;
     const baseExpressionNode = directPropertyIndex > 0 ? memberChildren[0] : null;
@@ -257,6 +296,12 @@ function _inferExprTypeUncached(node, compileContext = null) {
         const propertyType = propertyTypes ? propertyTypes.get(directPropertyName) : null;
         if (propertyType) {
           return propertyType;
+        }
+      }
+      if (baseIsThis && compileContext && compileContext.classFieldTypes) {
+        const enclosingClass = compileContext._enclosingClassName;
+        if (enclosingClass && compileContext.classFieldTypes.get(`${enclosingClass}.${directPropertyName}`) === 'int') {
+          return 'number';
         }
       }
 
@@ -282,6 +327,12 @@ function _inferExprTypeUncached(node, compileContext = null) {
         );
         if (propertyType) {
           return propertyType;
+        }
+      }
+      if (baseIsThis && compileContext && compileContext.classFieldTypes) {
+        const enclosingClass = compileContext._enclosingClassName;
+        if (enclosingClass && compileContext.classFieldTypes.get(`${enclosingClass}.${directPropertyName}`) === 'int') {
+          return 'number';
         }
       }
     }
@@ -366,6 +417,22 @@ function inferPreciseCppTypeFromExpression(expressionNode, compileContext = null
   if (_ti().hasNonterminal(expressionNode, 'numericLiteral')) {
     const decimalToken = _ti().findFirstTerminalByToken(expressionNode, 'DecimalLiteral');
     return decimalToken && new RegExp("[.eE]").test(String(decimalToken.value || '')) ? 'double' : 'int';
+  }
+  const memberExprForLen = expressionNode.name === 'memberExpression'
+    ? expressionNode
+    : _ti().findFirstNonterminal(expressionNode, 'memberExpression');
+  if (memberExprForLen && !(memberExprForLen.children || []).some((c) => c && c.kind === 'terminal' && c.value === '[')) {
+    const mSegs = _ti().extractPathFromMemberExpression(memberExprForLen, null);
+    const lastSeg = Array.isArray(mSegs) && mSegs.length >= 2 ? mSegs[mSegs.length - 1] : null;
+    if ((lastSeg === 'length' || lastSeg === 'byteLength') && inferExprType(memberExprForLen, compileContext) === 'number') {
+      return 'int';
+    }
+    if (Array.isArray(mSegs) && mSegs.length === 2 && mSegs[0] === 'this' && compileContext && compileContext.classFieldTypes) {
+      const enclosingClass = _ti().findEnclosingClassNameAtNode ? _ti().findEnclosingClassNameAtNode(memberExprForLen, compileContext) : compileContext._enclosingClassName;
+      if (enclosingClass && compileContext.classFieldTypes.get(`${enclosingClass}.${mSegs[1]}`) === 'int') {
+        return 'int';
+      }
+    }
   }
 
   const directIdentifierNode = _ti().unwrapDirectIdentifierExpression(expressionNode);

@@ -580,6 +580,13 @@ function lowerVariableDeclarations(statementNode, compileContext, indent = '  ')
       const trimmedInit = loweredInit.trim();
       if (/^(?:__maia_str_chain_\d+|__maiaregex__replace\(|__maia_array_join\(|__maia_str_slice\()/.test(trimmedInit)) {
         inferredFromLoweredInit = 'const char*';
+      } else if (/^__maia_runtime_value_length\(/.test(trimmedInit)) {
+        inferredFromLoweredInit = 'int';
+      } else if (/^this->([A-Za-z_][A-Za-z0-9_]*)$/.test(trimmedInit) && compileContext && compileContext.classFieldTypes) {
+        const fm = trimmedInit.match(/^this->([A-Za-z_][A-Za-z0-9_]*)$/);
+        if (fm && compileContext._enclosingClassName && compileContext.classFieldTypes.get(`${compileContext._enclosingClassName}.${fm[1]}`) === 'int') {
+          inferredFromLoweredInit = 'double';
+        }
       } else if (
         !new RegExp("[\"]|void\\*|__maia_closure_alloc|__maia_closure_bind|__maia_array_|__maia_runtime_|new ").test(trimmedInit)
         && new RegExp("(^|[^A-Za-z0-9_])[+\\-*/%]([^A-Za-z0-9_]|$)").test(trimmedInit)

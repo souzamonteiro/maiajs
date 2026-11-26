@@ -300,6 +300,33 @@ function lowerStaticCapturedForEachCallbacks(callbackNode, baseModel, loweredBas
   return statements;
 }
 
+function formatClassMethodCallArgs(className, methodName, argExprs, fallbackArgs, compileContext) {
+  const sig = compileContext && compileContext.classMethodParams
+    ? compileContext.classMethodParams.get(`${className}.${methodName}`)
+    : null;
+  if (!sig) {
+    return fallbackArgs && fallbackArgs.trim().length > 0 ? fallbackArgs : '';
+  }
+  const paramCount = sig.paramNames.length;
+  const outArgs = [];
+  const providedCount = Math.min(argExprs.length, paramCount);
+  for (let i = 0; i < providedCount; i += 1) {
+    const lowered = _cl().lowerExpressionValue(argExprs[i], compileContext);
+    if (lowered === null) {
+      return fallbackArgs && fallbackArgs.trim().length > 0 ? fallbackArgs : '';
+    }
+    outArgs.push(lowered);
+  }
+  for (let i = providedCount; i < paramCount; i += 1) {
+    const defVal = sig.defaults[i];
+    if (defVal === null || defVal === undefined) {
+      break;
+    }
+    outArgs.push(defVal);
+  }
+  return outArgs.join(', ');
+}
+
 function lowerCallExpressionValue(node, compileContext) {
   if (!node || node.kind !== 'nonterminal' || node.name !== 'callExpression') {
     _cl().reportUnsupportedLowering(
@@ -765,6 +792,7 @@ function lowerCallExpressionValue(node, compileContext) {
               if (mName === 'add') loweredCall = `__maia_set_add((void*)(${resolvedObj}), (long)(${a0}))`;
               else if (mName === 'has') loweredCall = `__maia_set_has((void*)(${resolvedObj}), (long)(${a0}))`;
               else if (mName === 'delete') loweredCall = `__maia_set_delete((void*)(${resolvedObj}), (long)(${a0}))`;
+              else if (mName === 'clear' && argExprs.length === 0) loweredCall = `__maia_set_clear((void*)(${resolvedObj}))`;
               else if (mName === 'values' && argExprs.length === 0) loweredCall = `__maia_collection_values((void*)(${resolvedObj}))`;
               else if (mName === 'keys' && argExprs.length === 0) loweredCall = `__maia_collection_keys((void*)(${resolvedObj}))`;
               else if (mName === 'entries' && argExprs.length === 0) loweredCall = `__maia_collection_entries((void*)(${resolvedObj}))`;
@@ -776,6 +804,7 @@ function lowerCallExpressionValue(node, compileContext) {
               else if (mName === 'get') loweredCall = `__maia_map_get((void*)(${resolvedObj}), (long)(${a0}))`;
               else if (mName === 'has') loweredCall = `__maia_map_has((void*)(${resolvedObj}), (long)(${a0}))`;
               else if (mName === 'delete') loweredCall = `__maia_map_delete((void*)(${resolvedObj}), (long)(${a0}))`;
+              else if (mName === 'clear' && argExprs.length === 0) loweredCall = `__maia_map_clear((void*)(${resolvedObj}))`;
               else if (mName === 'forEach') loweredCall = `__maia_map_forEach((void*)(${resolvedObj}), (void*)(${a0}))`;
               else if (mName === 'values' && argExprs.length === 0) loweredCall = `__maia_collection_values((void*)(${resolvedObj}))`;
               else if (mName === 'keys' && argExprs.length === 0) loweredCall = `__maia_collection_keys((void*)(${resolvedObj}))`;
@@ -806,14 +835,28 @@ function lowerCallExpressionValue(node, compileContext) {
           } else {
             const methodOwnerType = _cl().findClassMethodOwnerType(wrapperClassName, methodName, compileContext) || wrapperClassName;
             if (!(methodOwnerType === 'Promise' && compileContext && compileContext.promisePlan && compileContext.promisePlan.enabled)) {
-              loweredCall = `${_cl().getClassMethodWrapperName(methodOwnerType, methodName)}(&${loweredBase}${args && args.trim().length > 0 ? `, ${args}` : ''})`;
+              const formattedArgs = formatClassMethodCallArgs(methodOwnerType, methodName, argExprs, args, compileContext);
+              let argSuffix = '';
+              if (formattedArgs) {
+                if (formattedArgs.length > 0) {
+                  argSuffix = `, ${formattedArgs}`;
+                }
+              }
+              loweredCall = `${_cl().getClassMethodWrapperName(methodOwnerType, methodName)}(&${loweredBase}${argSuffix})`;
             }
           }
         }
       } else {
         const enclosingClassName = _cl().findEnclosingClassNameAtNode(node, compileContext);
         if (enclosingClassName) {
-          loweredCall = `${_cl().getClassMethodWrapperName(enclosingClassName, methodName)}(self${args && args.trim().length > 0 ? `, ${args}` : ''})`;
+          const formattedArgs = formatClassMethodCallArgs(enclosingClassName, methodName, argExprs, args, compileContext);
+          let argSuffix = '';
+          if (formattedArgs) {
+            if (formattedArgs.length > 0) {
+              argSuffix = `, ${formattedArgs}`;
+            }
+          }
+          loweredCall = `${_cl().getClassMethodWrapperName(enclosingClassName, methodName)}(self${argSuffix})`;
         } else {
           _cl().reportUnsupportedLowering(
             compileContext,
@@ -823,6 +866,25 @@ function lowerCallExpressionValue(node, compileContext) {
           if (compileContext && compileContext.strictLowering) {
             _cl().err(`unsupported lowering: this-method call '${methodName}'`);
           }
+        }
+      }
+    } else if (pathSegments.length === 3 && pathSegments[0] === 'this') {
+      const enclosingClassName = _cl().findEnclosingClassNameAtNode(node, compileContext);
+      const fieldName = pathSegments[1];
+      const fieldType = enclosingClassName && compileContext && compileContext.classFieldTypes
+        ? compileContext.classFieldTypes.get(`${enclosingClassName}.${fieldName}`)
+        : null;
+      if (fieldType && compileContext && compileContext.classMethodsByName && compileContext.classMethodsByName.has(fieldType)) {
+        const methodOwnerType = _cl().findClassMethodOwnerType(fieldType, methodName, compileContext) || fieldType;
+        if (compileContext.classMethodsByName.get(methodOwnerType) && compileContext.classMethodsByName.get(methodOwnerType).has(methodName)) {
+          const formattedArgs = formatClassMethodCallArgs(methodOwnerType, methodName, argExprs, args, compileContext);
+          let argSuffix = '';
+          if (formattedArgs) {
+            if (formattedArgs.length > 0) {
+              argSuffix = `, ${formattedArgs}`;
+            }
+          }
+          loweredCall = `${_cl().getClassMethodWrapperName(methodOwnerType, methodName)}((${methodOwnerType}*)(self->${fieldName})${argSuffix})`;
         }
       }
     }
@@ -1166,6 +1228,17 @@ function lowerCallExpressionValue(node, compileContext) {
     }
   }
 
+  if (!loweredCall && baseExpressionNode && directPropertyName === 'pop' && argExprs.length === 0) {
+    const baseHead = Array.isArray(pathSegments) && pathSegments.length > 0 ? pathSegments[0] : null;
+    if (!['Promise', 'Object', 'Reflect', 'Math', 'JSON', 'console', 'Atomics'].includes(baseHead)) {
+      const arrExpr = _cl().lowerExpressionValue(baseExpressionNode, compileContext);
+      if (arrExpr !== null) {
+        if (compileContext) compileContext.runtimeFallbackHelpersUsed = true;
+        loweredCall = `__maia_array_pop((void*)(${arrExpr}))`;
+      }
+    }
+  }
+
   if (!loweredCall && baseExpressionNode && (directPropertyName === 'keys' || directPropertyName === 'values' || directPropertyName === 'entries') && argExprs.length === 0) {
     const baseHead = Array.isArray(pathSegments) && pathSegments.length > 0 ? pathSegments[0] : null;
     if (!['Promise', 'Object', 'Reflect', 'Math', 'JSON', 'console', 'Atomics'].includes(baseHead)
@@ -1178,7 +1251,7 @@ function lowerCallExpressionValue(node, compileContext) {
   }
 
   if (!loweredCall && baseExpressionNode && directPropertyName
-    && ['get', 'set', 'has', 'add', 'delete'].includes(directPropertyName)
+    && ['get', 'set', 'has', 'add', 'delete', 'clear'].includes(directPropertyName)
     && compileContext && compileContext.collectionsPlan && compileContext.collectionsPlan.enabled) {
     const baseHead = Array.isArray(pathSegments) && pathSegments.length > 0 ? pathSegments[0] : null;
     if (!['Promise', 'Object', 'Reflect', 'Math', 'JSON', 'console', 'Atomics'].includes(baseHead)) {
@@ -1196,6 +1269,8 @@ function lowerCallExpressionValue(node, compileContext) {
           loweredCall = `__maia_set_add((void*)(${collExpr}), (long)(${a0}))`;
         } else if (directPropertyName === 'delete' && argExprs.length >= 1) {
           loweredCall = `__maia_collection_delete((void*)(${collExpr}), (long)(${a0}))`;
+        } else if (directPropertyName === 'clear' && argExprs.length === 0) {
+          loweredCall = `__maia_map_clear((void*)(${collExpr}))`;
         }
       }
     }

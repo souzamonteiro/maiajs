@@ -125,6 +125,7 @@ function lowerConsoleConcatPieceAsCString(pieceNode, compileContext) {
   if (compileContext && compileContext.localVariables && new RegExp("^[A-Za-z_][A-Za-z0-9_]*$").test(String(lowered || '').trim())) {
     const localCppType = compileContext.localVariables.get(String(lowered).trim());
     if (localCppType === 'const char*') pieceType = 'string';
+    else if (localCppType === 'double') pieceType = 'number';
     else if (localCppType === 'void*' || localCppType === 'const void*') pieceType = 'object';
   }
   if (staticPieceModel) {

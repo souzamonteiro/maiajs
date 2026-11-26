@@ -527,6 +527,17 @@ function lowerUnaryExpressionValue(node, compileContext) {
         return '"object"';
       }
     }
+    if (children[1] && compileContext && compileContext.classFieldTypes && compileContext.classMethodsByName) {
+      const typeofMember = _el().findFirstNonterminal(children[1], 'memberExpression') || children[1];
+      const typeofSegs = _el().extractPathFromMemberExpression(typeofMember, null);
+      if (typeofSegs && typeofSegs.length === 3 && typeofSegs[0] === 'this') {
+        const enclosingClassName = _el().findEnclosingClassNameAtNode(node, compileContext);
+        const fieldType = enclosingClassName ? compileContext.classFieldTypes.get(`${enclosingClassName}.${typeofSegs[1]}`) : null;
+        if (fieldType && compileContext.classMethodsByName.has(fieldType) && compileContext.classMethodsByName.get(fieldType).has(typeofSegs[2])) {
+          return '"function"';
+        }
+      }
+    }
     const operandExpr = children[1] ? lowerExpressionValue(children[1], compileContext) : null;
     if (operandExpr !== null) {
       const opType = _el().inferExprType(children[1], compileContext);
@@ -1401,6 +1412,15 @@ function lowerInfixExpressionValue(node, compileContext) {
         return `(strcmp(${lhsExpr}, ${rhsExpr}) ${parts[1]} 0)`;
       }
     }
+    if (strictOperator && (lhsType === 'any' || rhsType === 'any')
+      && lhsType !== 'number' && rhsType !== 'number'
+      && lhsType !== 'bool' && rhsType !== 'bool'
+      && !isNumericLiteral(parts[0]) && !isNumericLiteral(parts[2])) {
+      if (compileContext) compileContext.runtimeFallbackHelpersUsed = true;
+      return strictOperator === '==='
+        ? `__maia_js_strict_eq((long)(${parts[0]}), (long)(${parts[2]}))`
+        : `(!__maia_js_strict_eq((long)(${parts[0]}), (long)(${parts[2]})))`;
+    }
   }
 
   return parts.join(' ');
@@ -1628,12 +1648,57 @@ function lowerExpressionValue(node, compileContext) {
     const hasDotAccess = memberChildren.some((c) => c && c.kind === 'terminal' && c.value === '.');
     const hasBracketAccess = memberChildren.some((c) => c && c.kind === 'terminal' && c.value === '[');
     const segments = (hasDotAccess && !hasBracketAccess) ? _el().extractPathFromMemberExpression(node, null) : null;
-    if (hasDotAccess && !segments && memberChildren.length >= 3 && memberChildren[1] && memberChildren[1].kind === 'terminal' && memberChildren[1].value === '.') {
-      const baseExpr = lowerExpressionValue(memberChildren[0], compileContext);
-      const propName = _el().findFirstIdentifierValue(memberChildren[2]);
-      if (baseExpr !== null && propName) {
-        if (compileContext) compileContext.runtimeFallbackHelpersUsed = true;
-        return `__maia_runtime_value_get_property((void*)(${baseExpr}), (void*)${JSON.stringify(propName)})`;
+    if ((hasDotAccess || hasBracketAccess) && !segments && memberChildren.length >= 3) {
+      let curExpr = null;
+      let idx = 0;
+      const isThisNode = (n) => {
+        if (!n) return false;
+        if (n.kind === 'terminal') return n.value === 'this';
+        return n.kind === 'nonterminal' && Array.isArray(n.children) && n.children.length === 1 && isThisNode(n.children[0]);
+      };
+      const isFirstThis = isThisNode(memberChildren[0]);
+      if (isFirstThis && memberChildren[1] && memberChildren[1].kind === 'terminal' && memberChildren[1].value === '.' && memberChildren[2]) {
+        const firstProp = _el().findFirstIdentifierValue(memberChildren[2]);
+        if (firstProp) {
+          curExpr = `this->${firstProp}`;
+          idx = 3;
+        }
+      }
+      if (curExpr === null) {
+        curExpr = lowerExpressionValue(memberChildren[0], compileContext);
+        idx = 1;
+      }
+      let ok = curExpr !== null;
+      while (ok && idx < memberChildren.length) {
+        const tok = memberChildren[idx];
+        if (tok && tok.kind === 'terminal' && tok.value === '.' && idx + 1 < memberChildren.length) {
+          const propName = _el().findFirstIdentifierValue(memberChildren[idx + 1]);
+          if (!propName) { ok = false; break; }
+          if (compileContext) compileContext.runtimeFallbackHelpersUsed = true;
+          if (propName === 'length') {
+            curExpr = `__maia_runtime_value_length((void*)(${curExpr}))`;
+          } else {
+            curExpr = `__maia_runtime_value_get_property((void*)(${curExpr}), (void*)${JSON.stringify(propName)})`;
+          }
+          idx += 2;
+        } else if (tok && tok.kind === 'terminal' && tok.value === '[' && idx + 2 < memberChildren.length) {
+          const keyExpr = lowerExpressionValue(memberChildren[idx + 1], compileContext);
+          if (keyExpr === null) { ok = false; break; }
+          if (compileContext) compileContext.runtimeFallbackHelpersUsed = true;
+          const keyType = _el().inferExprType(memberChildren[idx + 1], compileContext);
+          if (keyType === 'string') {
+            curExpr = `__maia_runtime_value_get_property((void*)(${curExpr}), (void*)(${keyExpr}))`;
+          } else {
+            curExpr = `__maia_runtime_value_get_index((void*)(${curExpr}), (int)(${keyExpr}))`;
+          }
+          idx += 3;
+        } else {
+          ok = false;
+          break;
+        }
+      }
+      if (ok && curExpr !== null) {
+        return curExpr;
       }
     }
     if (segments && segments.length >= 2) {

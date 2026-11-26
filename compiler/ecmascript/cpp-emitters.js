@@ -603,6 +603,7 @@ function rewriteClassMethodBodyLinesForWrapper(bodyLines, className) {
     rewritten = rewritten.replace(new RegExp("\\bthis->([A-Za-z_][A-Za-z0-9_]*)\\s*\\(", "g"), (_, methodName) => `${getClassMethodWrapperName(className, methodName)}(self, `);
     rewritten = rewritten.replace(new RegExp("\\(self,\\s*\\)", "g"), '(self)');
     rewritten = rewritten.replace(new RegExp("\\bthis->([A-Za-z_][A-Za-z0-9_]*)\\b(?!\\s*\\()", "g"), 'self->$1');
+    rewritten = rewritten.replace(/\(\s*void\s*\*\s*\)\s*\(\s*this\s*\)/g, '(void*)(self)');
     return rewritten;
   });
 }
@@ -621,11 +622,126 @@ function getClassInitWrapperMangledName(className, arity = 0) {
 }
 
 function getClassMethodWrapperName(className, methodName) {
-  return `${className}_meth_${methodName}`;
+  const safeMethod = String(methodName || '').startsWith('_')
+    ? `priv_${String(methodName).slice(1)}`
+    : methodName;
+  return `${className}_meth_${safeMethod}`;
+}
+
+function collectClassMetadataForContext(tree, compileContext) {
+  if (!compileContext) return;
+  if (!compileContext.classMethodParams) compileContext.classMethodParams = new Map();
+  if (!compileContext.classMethodsByName) compileContext.classMethodsByName = new Map();
+  if (!compileContext.classFieldTypes) compileContext.classFieldTypes = new Map();
+
+  const classDeclarations = _ce().collectTopLevelClassDeclarations(tree);
+  for (const classDeclaration of classDeclarations) {
+    const className = _ce().extractClassDeclarationName(classDeclaration);
+    if (!className) continue;
+    const methodSet = new Set();
+    compileContext.classMethodsByName.set(className, methodSet);
+    const methodEntries = _ce().extractClassMethodEntries(classDeclaration);
+    for (const { methodDefinition, isStatic } of methodEntries) {
+      if (isStatic) continue;
+      const methodName = _ce().extractMethodDefinitionName(methodDefinition);
+      if (!methodName) continue;
+      methodSet.add(methodName);
+
+      const formalParameterList = (methodDefinition.children || []).find(
+        (child) => child && child.kind === 'nonterminal' && child.name === 'formalParameterList'
+      );
+      const paramNames = [];
+      const defaults = [];
+      if (formalParameterList) {
+        _ce().walk(formalParameterList, (candidate) => {
+          if (!candidate || candidate.kind !== 'nonterminal' || candidate.name !== 'formalParameter') {
+            return;
+          }
+          const identifier = _ce().findFirstIdentifierValue(candidate);
+          if (!identifier) return;
+          paramNames.push(identifier);
+          const initNode = _ce().findFirstNonterminal(candidate, 'initializer');
+          let defaultCpp = null;
+          if (initNode) {
+            const exprNode = _ce().findFirstNonterminal(initNode, 'assignmentExpression');
+            if (exprNode) {
+              defaultCpp = _ce().lowerExpressionValue(exprNode, compileContext);
+            }
+          }
+          defaults.push(defaultCpp);
+        });
+      }
+      compileContext.classMethodParams.set(`${className}.${methodName}`, { paramNames, defaults });
+    }
+  }
+
+  // Infer class field types from `this.field = new ClassName(...)` and duck-typed `this.field.method(...)` calls.
+  for (const classDeclaration of classDeclarations) {
+    const className = _ce().extractClassDeclarationName(classDeclaration);
+    if (!className) continue;
+    const fieldCallMethods = new Map();
+    _ce().walk(classDeclaration, (node) => {
+      if (!node || node.kind !== 'nonterminal') return;
+      if (node.name === 'assignmentExpression' && Array.isArray(node.children) && node.children.length >= 3) {
+        const lhs = node.children[0];
+        const rhs = node.children[2];
+        const lhsMember = _ce().findFirstNonterminal(lhs, 'memberExpression') || lhs;
+        const lhsSegs = _ce().extractPathFromMemberExpression(lhsMember, null);
+        if (lhsSegs && lhsSegs.length === 2 && lhsSegs[0] === 'this') {
+          const newExpr = _ce().findFirstNonterminal(rhs, 'newExpression');
+          const info = newExpr ? _ce().extractDirectNewClassInfo(newExpr, compileContext) : null;
+          if (info && info.className) {
+            compileContext.classFieldTypes.set(`${className}.${lhsSegs[1]}`, info.className);
+          } else {
+            const rhsNum = _ce().findFirstNonterminal(rhs, 'numericLiteral');
+            const lhsKey = `${className}.${lhsSegs[1]}`;
+            if (rhsNum && !compileContext.classFieldTypes.has(lhsKey)
+              && !_ce().findFirstNonterminal(rhs, 'callExpression')) {
+              const dec = _ce().findFirstTerminalByToken ? _ce().findFirstTerminalByToken(rhsNum, 'DecimalLiteral') : null;
+              const isFloat = dec && new RegExp("[.eE]").test(String(dec.value || ''));
+              if (!isFloat) {
+                compileContext.classFieldTypes.set(lhsKey, 'int');
+              }
+            }
+          }
+        }
+      }
+      if (node.name === 'callExpression') {
+        const calleeNode = Array.isArray(node.children) ? node.children[0] : null;
+        const segs = calleeNode ? _ce().extractPathFromMemberExpression(calleeNode, null) : null;
+        if (segs && segs.length === 3 && segs[0] === 'this') {
+          if (!fieldCallMethods.has(segs[1])) fieldCallMethods.set(segs[1], new Set());
+          fieldCallMethods.get(segs[1]).add(segs[2]);
+        }
+      }
+    });
+
+    for (const [fieldName, calledMethods] of fieldCallMethods.entries()) {
+      const key = `${className}.${fieldName}`;
+      if (compileContext.classFieldTypes.has(key)) continue;
+      if (calledMethods.size === 0) continue;
+      const matchingClasses = [];
+      for (const [candClass, candMethods] of compileContext.classMethodsByName.entries()) {
+        if (candClass === className) continue;
+        let allPresent = true;
+        for (const m of calledMethods) {
+          if (!candMethods.has(m)) {
+            allPresent = false;
+            break;
+          }
+        }
+        if (allPresent) matchingClasses.push(candClass);
+      }
+      if (matchingClasses.length === 1) {
+        compileContext.classFieldTypes.set(key, matchingClasses[0]);
+      }
+    }
+  }
 }
 
 function emitTopLevelClassDefinitions(tree, compileContext) {
   const classDefinitions = [];
+  collectClassMetadataForContext(tree, compileContext);
 
   for (const classDeclaration of _ce().collectTopLevelClassDeclarations(tree)) {
     const className = _ce().extractClassDeclarationName(classDeclaration);
