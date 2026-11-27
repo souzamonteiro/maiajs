@@ -765,31 +765,33 @@ function emitClosureRuntimeHelpersCpp(closurePlan, options = {}) {
 
   // Forward declare dispatchers
   for (const arity of callArities) {
+    const arityNum = Number(arity);
     const sigArgs = ['void* __fn_ptr'];
-    for (let i = 0; i < arity; i += 1) {
+    for (let i = 0; i < arityNum; i += 1) {
       sigArgs.push(`int __a${i}`);
     }
-    lines.push(`static int __maia_closure_call_i32_${arity}(${sigArgs.join(', ')});`);
-    lines.push(`static void* __maia_closure_call_ptr_${arity}(${sigArgs.join(', ')});`);
-    lines.push(`static double __maia_closure_call_f64_${arity}(${sigArgs.join(', ')});`);
+    lines.push(`static int __maia_closure_call_i32_${arityNum}(${sigArgs.join(', ')});`);
+    lines.push(`static void* __maia_closure_call_ptr_${arityNum}(${sigArgs.join(', ')});`);
+    lines.push(`static double __maia_closure_call_f64_${arityNum}(${sigArgs.join(', ')});`);
   }
 
   // Dispatcher definitions
   for (const arity of callArities) {
+    const arityNum = Number(arity);
     const sigArgs = ['void* __fn_ptr'];
-    for (let i = 0; i < arity; i += 1) {
+    for (let i = 0; i < arityNum; i += 1) {
       sigArgs.push(`int __a${i}`);
     }
 
     // i32 dispatcher
-    lines.push(`static int __maia_closure_call_i32_${arity}(${sigArgs.join(', ')}) {`);
+    lines.push(`static int __maia_closure_call_i32_${arityNum}(${sigArgs.join(', ')}) {`);
     lines.push('  __maia_runtime_value* __c = (__maia_runtime_value*)__fn_ptr;');
     lines.push('  if (!__c) { return 0; }');
     lines.push('  int __fid = __c->fn_id;');
-    if (hasPromises && arity === 0) {
+    if (hasPromises && arityNum === 0) {
       lines.push('  if (__fid == -1) { return __maia_promise_resolve_value(__c->closure_env, 0); }');
       lines.push('  if (__fid == -2) { return __maia_promise_reject_value(__c->closure_env, 0); }');
-    } else if (hasPromises && arity >= 1) {
+    } else if (hasPromises && arityNum >= 1) {
       lines.push('  if (__fid == -1) { return __maia_promise_resolve_value(__c->closure_env, __a0); }');
       lines.push('  if (__fid == -2) { return __maia_promise_reject_value(__c->closure_env, __a0); }');
       lines.push('  if (__fid == -3) { return __maia_promise_all_on_resolve(__c->closure_env, __a0); }');
@@ -801,7 +803,7 @@ function emitClosureRuntimeHelpersCpp(closurePlan, options = {}) {
     for (const c of closures) {
       const callArgs = ['__c->closure_env'];
       for (let i = 0; i < c.params.length; i += 1) {
-        callArgs.push(i < arity ? `__a${i}` : '0');
+        callArgs.push(i < arityNum ? `__a${i}` : '0');
       }
       const invoke = `__maia_closure_impl_${c.fnId}(${callArgs.join(', ')})`;
       const retCast = c.returnTypeCpp === 'int' ? invoke : `(int)(${invoke})`;
@@ -811,18 +813,18 @@ function emitClosureRuntimeHelpersCpp(closurePlan, options = {}) {
     lines.push('}');
 
     // ptr dispatcher
-    lines.push(`static void* __maia_closure_call_ptr_${arity}(${sigArgs.join(', ')}) {`);
+    lines.push(`static void* __maia_closure_call_ptr_${arityNum}(${sigArgs.join(', ')}) {`);
     lines.push('  __maia_runtime_value* __c = (__maia_runtime_value*)__fn_ptr;');
     lines.push('  if (!__c) { return 0; }');
     lines.push('  int __fid = __c->fn_id;');
-    if (hasPromises && arity >= 1) {
+    if (hasPromises && arityNum >= 1) {
       lines.push('  if (__fid == -1) { return (void*)__maia_promise_resolve_value(__c->closure_env, __a0); }');
       lines.push('  if (__fid == -2) { return (void*)__maia_promise_reject_value(__c->closure_env, __a0); }');
     }
     for (const c of closures) {
       const callArgs = ['__c->closure_env'];
       for (let i = 0; i < c.params.length; i += 1) {
-        callArgs.push(i < arity ? `__a${i}` : '0');
+        callArgs.push(i < arityNum ? `__a${i}` : '0');
       }
       const invoke = `__maia_closure_impl_${c.fnId}(${callArgs.join(', ')})`;
       const retCast = c.returnTypeCpp === 'void*' ? invoke : `(void*)(${invoke})`;
@@ -832,14 +834,14 @@ function emitClosureRuntimeHelpersCpp(closurePlan, options = {}) {
     lines.push('}');
 
     // f64 dispatcher
-    lines.push(`static double __maia_closure_call_f64_${arity}(${sigArgs.join(', ')}) {`);
+    lines.push(`static double __maia_closure_call_f64_${arityNum}(${sigArgs.join(', ')}) {`);
     lines.push('  __maia_runtime_value* __c = (__maia_runtime_value*)__fn_ptr;');
     lines.push('  if (!__c) { return 0.0; }');
     lines.push('  int __fid = __c->fn_id;');
     for (const c of closures) {
       const callArgs = ['__c->closure_env'];
       for (let i = 0; i < c.params.length; i += 1) {
-        callArgs.push(i < arity ? `__a${i}` : '0');
+        callArgs.push(i < arityNum ? `__a${i}` : '0');
       }
       const invoke = `__maia_closure_impl_${c.fnId}(${callArgs.join(', ')})`;
       let retCast = invoke;

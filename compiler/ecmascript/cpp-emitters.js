@@ -757,9 +757,6 @@ function emitTopLevelClassDefinitions(tree, compileContext) {
     let wrapperLines = [];
     const inferredFieldNames = new Set();
     let constructorSuperArgs = null;
-    if (methodEntries.length === 0) {
-      classBodyLines.push('  // [empty class body]');
-    }
 
     let hasConstructor = false;
     for (const { methodDefinition, isStatic } of methodEntries) {
@@ -824,11 +821,51 @@ function emitTopLevelClassDefinitions(tree, compileContext) {
       // Infer simple instance fields referenced as this->field in method bodies.
       // We intentionally skip method-call forms like this->run(...).
       for (const bodyLine of methodBodyLines) {
-        const thisFieldPattern = new RegExp("\\bthis->([A-Za-z_][A-Za-z0-9_]*)\\b(?!\\s*\\()", "g");
-        let match = thisFieldPattern.exec(bodyLine);
-        while (match) {
-          inferredFieldNames.add(match[1]);
-          match = thisFieldPattern.exec(bodyLine);
+        const lineStr = String(bodyLine);
+        let pos = 0;
+        const lineLen = lineStr.length;
+        while (pos + 6 <= lineLen) {
+          if (lineStr.charCodeAt(pos) === 116 && lineStr.charCodeAt(pos + 1) === 104
+            && lineStr.charCodeAt(pos + 2) === 105 && lineStr.charCodeAt(pos + 3) === 115
+            && lineStr.charCodeAt(pos + 4) === 45 && lineStr.charCodeAt(pos + 5) === 62) {
+            const prevCode = pos > 0 ? lineStr.charCodeAt(pos - 1) : 0;
+            const prevIsIdent = (prevCode >= 97 && prevCode <= 122)
+              || (prevCode >= 65 && prevCode <= 90)
+              || (prevCode >= 48 && prevCode <= 57)
+              || prevCode === 95 || prevCode === 36;
+            if (!prevIsIdent) {
+              let endIdx = pos + 6;
+              let curCode = endIdx < lineLen ? lineStr.charCodeAt(endIdx) : 0;
+              const firstOk = (curCode >= 97 && curCode <= 122)
+                || (curCode >= 65 && curCode <= 90)
+                || curCode === 95;
+              if (firstOk) {
+                endIdx += 1;
+                while (endIdx < lineLen) {
+                  curCode = lineStr.charCodeAt(endIdx);
+                  if ((curCode >= 97 && curCode <= 122)
+                    || (curCode >= 65 && curCode <= 90)
+                    || (curCode >= 48 && curCode <= 57)
+                    || curCode === 95) {
+                    endIdx += 1;
+                  } else {
+                    break;
+                  }
+                }
+                const fieldName = lineStr.slice(pos + 6, endIdx);
+                let afterIdx = endIdx;
+                while (afterIdx < lineLen && (lineStr.charCodeAt(afterIdx) === 32 || lineStr.charCodeAt(afterIdx) === 9)) {
+                  afterIdx += 1;
+                }
+                if (afterIdx >= lineLen || lineStr.charCodeAt(afterIdx) !== 40) {
+                  inferredFieldNames.add(fieldName);
+                }
+                pos = endIdx;
+                continue;
+              }
+            }
+          }
+          pos += 1;
         }
       }
 
@@ -888,10 +925,13 @@ function emitTopLevelClassDefinitions(tree, compileContext) {
     }
 
     if (inferredFieldNames.size > 0) {
-      const fieldLines = Array.from(inferredFieldNames)
-        .sort()
-        .map((fieldName) => `  int ${fieldName};`);
-      classBodyLines.unshift(...fieldLines);
+      const rawFieldNames = Array.from(inferredFieldNames);
+      rawFieldNames.sort();
+      for (let fi = 0; fi < rawFieldNames.length; fi += 1) {
+        classBodyLines.push(`  int ${rawFieldNames[fi]};`);
+      }
+    } else if (methodEntries.length === 0) {
+      classBodyLines.push('  // [empty class body]');
     }
 
     classDefinitions.push(

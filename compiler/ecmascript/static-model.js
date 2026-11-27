@@ -384,11 +384,19 @@ function resolveStaticModelFromExpression(expressionNode, targetNode, compileCon
       if (baseModel && baseModel.kind === 'string' && widthModel && widthModel.kind === 'number') {
         const fillText = fillModel && fillModel.kind === 'string' && fillModel.value ? fillModel.value : ' ';
         const width = Math.max(0, Math.trunc(widthModel.value));
+        const baseText = String(baseModel.value);
+        let padded = baseText;
+        if (baseText.length < width) {
+          let pad = '';
+          while (pad.length < width - baseText.length) {
+            pad += fillText;
+          }
+          pad = pad.slice(0, width - baseText.length);
+          padded = directPropertyName === 'padStart' ? (pad + baseText) : (baseText + pad);
+        }
         staticCallModel = {
           kind: 'string',
-          value: directPropertyName === 'padStart'
-            ? baseModel.value.padStart(width, fillText)
-            : baseModel.value.padEnd(width, fillText)
+          value: padded
         };
       }
     }
@@ -522,9 +530,13 @@ function resolveStaticModelFromExpression(expressionNode, targetNode, compileCon
         && callbackReturnExpression
         && callbackCaptureModels
         && (hasInitialValue ? initialModel : baseModel.values.length > 0)) {
-        const values = directPropertyName === 'reduceRight'
-          ? Array.from(baseModel.values).reverse()
-          : baseModel.values;
+        let values = baseModel.values;
+        if (directPropertyName === 'reduceRight') {
+          values = [];
+          for (let ri = baseModel.values.length - 1; ri >= 0; ri -= 1) {
+            values.push(baseModel.values[ri]);
+          }
+        }
         let accModel = hasInitialValue ? initialModel : values[0];
         for (let index = hasInitialValue ? 0 : 1; index < values.length; index += 1) {
           const scopeModels = cloneStaticModelMap(callbackCaptureModels);
@@ -652,7 +664,9 @@ function lowerStaticModelToExpression(model) {
     if (model.raw) {
       return String(model.raw);
     }
-    return String(Number(model.value));
+    let numValue = 0.0;
+    numValue = model.value;
+    return `${numValue}`;
   }
   if (model.kind === 'bool') {
     return model.value ? '1' : '0';
@@ -699,7 +713,9 @@ function staticModelToJsString(model) {
     if (model.raw) {
       return String(model.raw);
     }
-    return String(Number(model.value));
+    let numValue = 0.0;
+    numValue = model.value;
+    return `${numValue}`;
   }
   if (model.kind === 'bool') {
     return model.value ? 'true' : 'false';
@@ -948,9 +964,13 @@ function applyStaticArrayCallbackModel(baseModel, methodName, argExprs, targetNo
     if (!hasInitialValue && baseModel.values.length === 0) {
       return null;
     }
-    const values = methodName === 'reduceRight'
-      ? Array.from(baseModel.values).reverse()
-      : baseModel.values;
+    let values = baseModel.values;
+    if (methodName === 'reduceRight') {
+      values = [];
+      for (let ri = baseModel.values.length - 1; ri >= 0; ri -= 1) {
+        values.push(baseModel.values[ri]);
+      }
+    }
     let accModel = hasInitialValue
       ? resolveStaticModelFromExpression(argExprs[1], targetNode, compileContext, seenBindings)
       : values[0];

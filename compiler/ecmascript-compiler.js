@@ -816,6 +816,11 @@ function collectVisibleVariableBindingsAtNode(targetNode, compileContext) {
     const tEnter = treeIdx ? treeIdx.enterByNode.get(targetNode) : undefined;
     const tExit = treeIdx ? treeIdx.exitByNode.get(targetNode) : undefined;
     const hasFastBounds = Number.isInteger(tEnter) && Number.isInteger(tExit);
+    const pathHasLoopOrClosure = path.some(
+      (n) => n && n.kind === 'nonterminal'
+        && (n.name === 'forStatement' || n.name === 'whileStatement' || n.name === 'doStatement'
+          || n.name === 'functionExpression' || n.name === 'arrowFunction' || n.name === 'asyncArrowFunction')
+    );
     for (const statementNode of scopeStatements) {
       if (!statementNode) {
         continue;
@@ -824,9 +829,15 @@ function collectVisibleVariableBindingsAtNode(targetNode, compileContext) {
         const sEnter = treeIdx.enterByNode.get(statementNode);
         const sExit = treeIdx.exitByNode.get(statementNode);
         if (Number.isInteger(sEnter) && Number.isInteger(sExit) && sEnter <= tEnter && tExit <= sExit) {
+          if (pathHasLoopOrClosure) {
+            processStatement(statementNode);
+          }
           break;
         }
       } else if (nodeContainsTarget(statementNode, targetNode)) {
+        if (pathHasLoopOrClosure) {
+          processStatement(statementNode);
+        }
         break;
       }
       processStatement(statementNode);

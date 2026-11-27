@@ -1304,6 +1304,9 @@ function lowerStatementNode(statementNode, compileContext, indentLevel = 1, opti
           }
           const initValue = loweredInitExpr !== null ? loweredInitExpr : _sl().defaultCppValue(cppType);
           const declIndent = indentation(indentLevel + 1);
+          if (compileContext && compileContext.localVariables) {
+            compileContext.localVariables.set(variableName, cppType);
+          }
           lexicalDeclLines.push(`${declIndent}${constQualifier}${cppType} ${variableName} = ${initValue};`);
         }
 

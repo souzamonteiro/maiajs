@@ -5,7 +5,11 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd -P)"
 PROJECTS_ROOT="$(cd "$REPO_ROOT/.." && pwd -P)"
 
-COMPILER_JS="$REPO_ROOT/compiler/ecmascript-compiler.js"
+if [[ "${WEBJS_USE_WASM:-0}" == "1" ]]; then
+  COMPILER_JS="$REPO_ROOT/tools/wasm/wasm_compiler_cli.js"
+else
+  COMPILER_JS="$REPO_ROOT/compiler/ecmascript-compiler.js"
+fi
 
 WEBCPP_SH="$REPO_ROOT/maiacpp/bin/webcpp.sh"
 
