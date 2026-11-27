@@ -398,7 +398,9 @@ function emitAsyncStateMachinesCpp(machines, bridgePlanByFunctionName = new Map(
   return machines.map((machine) => {
     const structName = `__async_${machine.name}`;
     const machinePlan = bridgePlanByFunctionName.get(machine.name) || null;
-    const terminalState = machine.suspendPointCount + 1;
+    let terminalState = 0;
+    terminalState = machine.suspendPointCount;
+    terminalState += 1;
     let nextSyntheticState = terminalState + 1;
     const syntheticCatchStates = [];
     const syntheticFinallyStates = [];
@@ -409,7 +411,9 @@ function emitAsyncStateMachinesCpp(machines, bridgePlanByFunctionName = new Map(
         catchHandlers: (suspendPoint && suspendPoint.catchHandlers) || [],
         finallyHandler: ((suspendPoint && suspendPoint.finallyHandlers) || [])[0] || null
       }];
-      const routes = frames.map((frame, frameIndex) => {
+      const routes = [];
+      for (let frameIndex = 0; frameIndex < frames.length; frameIndex += 1) {
+        const frame = frames[frameIndex];
         const route = {
           stateId: nextSyntheticState,
           catchStates: [],
@@ -449,13 +453,19 @@ function emitAsyncStateMachinesCpp(machines, bridgePlanByFunctionName = new Map(
           }
         }
         syntheticExceptionRouteStates.push(route);
-        return route;
-      });
+        routes.push(route);
+      }
       for (let index = 0; index < routes.length; index += 1) {
-        const nextStateId = index + 1 < routes.length ? routes[index + 1].stateId : terminalState;
-        routes[index].nextStateId = nextStateId;
-        if (routes[index].finallyState) {
-          routes[index].finallyState.nextStateId = nextStateId;
+        const route = routes[index];
+        let nextStateId = terminalState;
+        if (index + 1 < routes.length) {
+          const nextRoute = routes[index + 1];
+          nextStateId = nextRoute.stateId;
+        }
+        route.nextStateId = nextStateId;
+        const finallyState = route.finallyState;
+        if (finallyState) {
+          finallyState.nextStateId = nextStateId;
         }
       }
       exceptionRoutesBySuspend.set(suspendPoint, routes);
@@ -523,7 +533,10 @@ function emitAsyncStateMachinesCpp(machines, bridgePlanByFunctionName = new Map(
         : null;
       const si = stateIndex | 0;
       switchBody += `    case ${si}: ${si === 0 ? '/* initial state */' : `/* resumed after await ${si} */`}\n`;
-      const resumeRoutes = exceptionRoutesBySuspend.get(previousSuspendPoint) || [];
+      let resumeRoutes = [];
+      if (exceptionRoutesBySuspend.has(previousSuspendPoint)) {
+        resumeRoutes = exceptionRoutesBySuspend.get(previousSuspendPoint);
+      }
       if (resumeRoutes.length > 0) {
         switchBody += `      if (__exc_active()) {\n`;
         if (previousIfGuard) {

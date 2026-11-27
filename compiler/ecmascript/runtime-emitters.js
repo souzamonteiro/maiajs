@@ -988,7 +988,7 @@ function emitArrayLiteralRuntimeFallbackCpp(tree) {
       lines.push(`void* __maia_arr_literal${arity}(${params.join(', ')}) {`);
       lines.push(`  __maia_runtime_value* arr = (__maia_runtime_value*)__maia_runtime_alloc_value(2, ${arity}, 0, 0);`);
       for (let i = 1; i <= arity; i += 1) {
-        lines.push(`  __maia_runtime_value_set_index((void*)arr, ${i - 1}, (long)(v${i}));`);
+        lines.push(`  __maia_runtime_value_set_index((void*)arr, ${(i - 1) | 0}, (long)(v${i}));`);
       }
       lines.push('  return (void*)arr;');
       lines.push('}');

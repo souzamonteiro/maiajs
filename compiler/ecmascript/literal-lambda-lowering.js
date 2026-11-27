@@ -1046,6 +1046,39 @@ function extractArrayLiteralElements(arrayLiteralNode) {
   };
 }
 
+function lowerArrayStorageValue(exprNode, compileContext) {
+  let loweredValue = '0';
+  if (exprNode) {
+    loweredValue = lowerRequiredExpressionValue(
+      exprNode,
+      compileContext,
+      'array-element-unlowerable',
+      'array element expression'
+    );
+  }
+
+  if (!compileContext) {
+    return `(long)(${loweredValue})`;
+  }
+
+  if (!Array.isArray(compileContext._preludeStatements)) {
+    compileContext._preludeStatements = [];
+  }
+  if (compileContext._arrayValueTempCount === undefined) {
+    compileContext._arrayValueTempCount = 0;
+  }
+
+  if (/__maia_(?:arr_literal|arr_builder_end|obj_literal|obj_builder_end)/.test(loweredValue)) {
+    const tempIndex = compileContext._arrayValueTempCount | 0;
+    compileContext._arrayValueTempCount = tempIndex + 1;
+    const tempName = `__maia_arr_value_tmp${tempIndex | 0}`;
+    compileContext._preludeStatements.push(`void* ${tempName} = (void*)(${loweredValue});`);
+    return `(long)(${tempName})`;
+  }
+
+  return `(long)(${loweredValue})`;
+}
+
 function lowerAdvancedArrayLiteralValue(arrayInfo, compileContext) {
   if (!arrayInfo || !Array.isArray(arrayInfo.operations) || !Array.isArray(arrayInfo.values)) {
     _ll().reportUnsupportedLowering(
@@ -1059,36 +1092,6 @@ function lowerAdvancedArrayLiteralValue(arrayInfo, compileContext) {
     return null;
   }
 
-  const lowerArrayStorageValue = (exprNode) => {
-    const loweredValue = exprNode
-      ? lowerRequiredExpressionValue(
-        exprNode,
-        compileContext,
-        'array-element-unlowerable',
-        'array element expression'
-      )
-      : '0';
-
-    if (!compileContext) {
-      return `(long)(${loweredValue})`;
-    }
-
-    if (!Array.isArray(compileContext._preludeStatements)) {
-      compileContext._preludeStatements = [];
-    }
-    if (compileContext._arrayValueTempCount === undefined) {
-      compileContext._arrayValueTempCount = 0;
-    }
-
-    if (/__maia_(?:arr_literal|arr_builder_end|obj_literal|obj_builder_end)/.test(loweredValue)) {
-      const tempName = `__maia_arr_value_tmp${compileContext._arrayValueTempCount++}`;
-      compileContext._preludeStatements.push(`void* ${tempName} = (void*)(${loweredValue});`);
-      return `(long)(${tempName})`;
-    }
-
-    return `(long)(${loweredValue})`;
-  };
-
   if (compileContext) {
     if (!Array.isArray(compileContext._preludeStatements)) {
       compileContext._preludeStatements = [];
@@ -1096,11 +1099,15 @@ function lowerAdvancedArrayLiteralValue(arrayInfo, compileContext) {
     if (compileContext._arrayBuilderTempCount === undefined) {
       compileContext._arrayBuilderTempCount = 0;
     }
-    let currentTempName = `__maia_arr_builder_tmp${compileContext._arrayBuilderTempCount++}`;
+    const startTempIndex = compileContext._arrayBuilderTempCount | 0;
+    compileContext._arrayBuilderTempCount = startTempIndex + 1;
+    let currentTempName = `__maia_arr_builder_tmp${startTempIndex | 0}`;
     compileContext._preludeStatements.push(`void* ${currentTempName} = __maia_arr_builder_begin();`);
 
     for (const operation of (arrayInfo.operations || [])) {
-      const nextTempName = `__maia_arr_builder_tmp${compileContext._arrayBuilderTempCount++}`;
+      const nextTempIndex = compileContext._arrayBuilderTempCount | 0;
+      compileContext._arrayBuilderTempCount = nextTempIndex + 1;
+      const nextTempName = `__maia_arr_builder_tmp${nextTempIndex | 0}`;
       if (operation.kind === 'hole') {
         compileContext._preludeStatements.push(`void* ${nextTempName} = __maia_arr_builder_push_hole(${currentTempName});`);
         currentTempName = nextTempName;
@@ -1121,7 +1128,8 @@ function lowerAdvancedArrayLiteralValue(arrayInfo, compileContext) {
         continue;
       }
 
-      const loweredValue = lowerArrayStorageValue(operation.valueExprNode);
+      let loweredValue = '';
+      loweredValue = lowerArrayStorageValue(operation.valueExprNode, compileContext);
       compileContext._preludeStatements.push(`void* ${nextTempName} = __maia_arr_builder_push_value(${currentTempName}, ${loweredValue});`);
       currentTempName = nextTempName;
     }
@@ -1150,7 +1158,8 @@ function lowerAdvancedArrayLiteralValue(arrayInfo, compileContext) {
       continue;
     }
 
-    const loweredValue = lowerArrayStorageValue(operation.valueExprNode);
+    let loweredValue = '';
+    loweredValue = lowerArrayStorageValue(operation.valueExprNode, compileContext);
     chain = `__maia_arr_builder_push_value(${chain}, ${loweredValue})`;
   }
 
@@ -1263,7 +1272,9 @@ function lowerArrayLiteralValue(arrayLiteralNode, compileContext) {
     }
 
     if (/__maia_(?:arr_literal|arr_builder_end|obj_literal|obj_builder_end)/.test(lowered)) {
-      const tempName = `__maia_arr_value_tmp${compileContext._arrayValueTempCount++}`;
+      const tempIndex = compileContext._arrayValueTempCount | 0;
+      compileContext._arrayValueTempCount = tempIndex + 1;
+      const tempName = `__maia_arr_value_tmp${tempIndex | 0}`;
       compileContext._preludeStatements.push(`void* ${tempName} = (void*)(${lowered});`);
       return `(long)(${tempName})`;
     }

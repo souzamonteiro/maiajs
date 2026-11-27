@@ -923,12 +923,15 @@ function lowerComputedMemberAccessValue(computedInfo, compileContext) {
     return null;
   }
 
-  const loweredBase = lowerExpressionValue(computedInfo.baseExpressionNode, compileContext);
-  const loweredProperty = lowerExpressionValue(computedInfo.propertyExpressionNode, compileContext);
-  if (loweredBase === null || loweredProperty === null) {
+  let loweredBase = '';
+  loweredBase = lowerExpressionValue(computedInfo.baseExpressionNode, compileContext);
+  let loweredProperty = '';
+  loweredProperty = lowerExpressionValue(computedInfo.propertyExpressionNode, compileContext);
+  if (!loweredBase || !loweredProperty) {
     return null;
   }
-  let normalizedBase = loweredBase;
+  let normalizedBase = '';
+  normalizedBase = loweredBase;
 
   if (compileContext
     && /__maia_runtime_value_(?:get_index|get_property)\(/.test(loweredBase)) {
@@ -938,7 +941,9 @@ function lowerComputedMemberAccessValue(computedInfo, compileContext) {
     if (compileContext._memberValueTempCount === undefined) {
       compileContext._memberValueTempCount = 0;
     }
-    const tempName = `__maia_member_value_tmp${compileContext._memberValueTempCount++}`;
+    const tempIndex = compileContext._memberValueTempCount | 0;
+    compileContext._memberValueTempCount = tempIndex + 1;
+    const tempName = `__maia_member_value_tmp${tempIndex | 0}`;
     compileContext._preludeStatements.push(`long ${tempName} = (long)(${loweredBase});`);
     normalizedBase = tempName;
   }

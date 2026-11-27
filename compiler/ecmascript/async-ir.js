@@ -265,7 +265,11 @@ function collectCatchHandlersForAwait(awaitExpressionNode, functionBodyNode) {
   if (!awaitExpressionNode || !functionBodyNode) { return []; }
 
   const ancestors = getNodeAncestors(functionBodyNode, awaitExpressionNode);
-  const tryAncestors = ancestors.filter((p) => p && p.kind === 'nonterminal' && p.name === 'tryStatement').reverse();
+  const filteredTry = ancestors.filter((p) => p && p.kind === 'nonterminal' && p.name === 'tryStatement');
+  const tryAncestors = [];
+  for (let ti = filteredTry.length - 1; ti >= 0; ti -= 1) {
+    tryAncestors.push(filteredTry[ti]);
+  }
 
   // Extract handlers from outermost to innermost
   return tryAncestors.map((tryNode) => collectCatchHandlers(tryNode));
