@@ -70,7 +70,7 @@ function resolveStaticModelFromExpression(expressionNode, targetNode, compileCon
     if (canUseCache) {
       let perTargetCache = compileContext._staticModelCache.get(targetNode);
       if (!perTargetCache) {
-        perTargetCache = new WeakMap();
+        perTargetCache = new Map();
         compileContext._staticModelCache.set(targetNode, perTargetCache);
       }
       perTargetCache.set(expressionNode, model === null ? compileContext._staticModelNullSentinel : model);

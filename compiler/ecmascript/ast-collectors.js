@@ -590,12 +590,33 @@ function collectNewExpressionTargetNames(tree) {
       return;
     }
 
-    const loweredNewCall = _ac().lowerMemberExpressionNewCallValue(node, null);
-    if (!loweredNewCall || !loweredNewCall.startsWith('__new__')) {
+    const children = node.children || [];
+    if (!children[0] || children[0].kind !== 'terminal' || children[0].token !== 'TOKEN_new') {
       return;
     }
 
-    const ctorName = loweredNewCall.slice(7).split('(')[0];
+    let ctorMemberNode = children[1] && children[1].kind === 'nonterminal' && children[1].name === 'memberExpression'
+      ? children[1]
+      : null;
+    if (!ctorMemberNode) {
+      for (const child of children) {
+        if (child && child.kind === 'nonterminal') {
+          const candidate = _ac().findFirstNonterminal(child, 'memberExpression');
+          if (candidate && candidate !== node) {
+            ctorMemberNode = candidate;
+            break;
+          }
+        }
+      }
+    }
+    if (!ctorMemberNode) {
+      return;
+    }
+
+    const ctorPath = _ac().extractPathFromMemberExpression(ctorMemberNode, null);
+    const ctorName = Array.isArray(ctorPath) && ctorPath.length > 0
+      ? ctorPath.join('__')
+      : _ac().findFirstIdentifierValue(ctorMemberNode);
     if (ctorName) {
       names.add(ctorName);
     }

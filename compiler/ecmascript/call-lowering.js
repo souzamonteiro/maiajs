@@ -193,9 +193,9 @@ function lowerImmediateCapturedArrowBlockCall(arrowNode, argExprs, compileContex
     }
   }
   compileContext.inlineIdentifierStaticModels = staticModels;
-  compileContext._staticModelCache = new WeakMap();
-  compileContext._consoleConcatExprCache = new WeakMap();
-  compileContext._consoleConcatPieceCache = new WeakMap();
+  compileContext._staticModelCache = new Map();
+  compileContext._consoleConcatExprCache = new Map();
+  compileContext._consoleConcatPieceCache = new Map();
   for (const statementNode of _cl().extractStatementsFromScopeContainer(bodyBlock)) {
     statements.push(..._cl().lowerStatementNode(statementNode, compileContext, 1));
   }
@@ -274,9 +274,9 @@ function lowerStaticCapturedForEachCallbacks(callbackNode, baseModel, loweredBas
     if (parameterNames[1]) { staticModels.set(parameterNames[1], { kind: 'number', value: index }); }
     if (parameterNames[2]) { staticModels.set(parameterNames[2], baseModel); }
     compileContext.inlineIdentifierStaticModels = staticModels;
-    compileContext._staticModelCache = new WeakMap();
-    compileContext._consoleConcatExprCache = new WeakMap();
-    compileContext._consoleConcatPieceCache = new WeakMap();
+    compileContext._staticModelCache = new Map();
+    compileContext._consoleConcatExprCache = new Map();
+    compileContext._consoleConcatPieceCache = new Map();
 
     const preludeLength = compileContext._preludeStatements.length;
     if (bodyExpression && !blockNode) {

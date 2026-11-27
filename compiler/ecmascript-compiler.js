@@ -649,10 +649,18 @@ function collectVisibleVariableBindingsAtNode(targetNode, compileContext) {
     }
   }
 
-  function processStatement(statementNode) {
+  const stmtCache = compileContext._stmtBindingsCache || (compileContext._stmtBindingsCache = new Map());
+  function computeStatementBindings(statementNode) {
+    const entries = [];
     const stmtFirst = (statementNode.children || []).find((c) => c && c.kind === 'nonterminal');
     if (stmtFirst && (stmtFirst.name === 'functionDeclaration' || stmtFirst.name === 'classDeclaration' || stmtFirst.name === 'asyncFunctionDeclaration')) {
-      return;
+      return entries;
+    }
+    if (stmtFirst && stmtFirst.name === 'declaration') {
+      const declChild = (stmtFirst.children || []).find((c) => c && c.kind === 'nonterminal');
+      if (declChild && (declChild.name === 'hoistableDeclaration' || declChild.name === 'classDeclaration' || declChild.name === 'functionDeclaration' || declChild.name === 'asyncFunctionDeclaration')) {
+        return entries;
+      }
     }
     let declarationNode = (statementNode.children || []).find(
       (child) => child
@@ -684,29 +692,29 @@ function collectVisibleVariableBindingsAtNode(targetNode, compileContext) {
           const arrayBindings = extractSimpleArrayBindingEntries(arrayBindingPattern);
           if (arrayBindings && initializerExpression) {
             for (const arrayBinding of arrayBindings) {
-              bindings.set(arrayBinding.name, {
+              entries.push([arrayBinding.name, {
                 kind: declarationIsConst ? 'initializer' : 'mutable-binding',
                 expressionNode: initializerExpression,
                 staticProjection: { kind: 'array-index', index: arrayBinding.index }
-              });
+              }]);
             }
           }
           const objectBindings = extractSimpleObjectBindingEntries(objectBindingPattern);
           if (objectBindings && initializerExpression) {
             for (const objectBinding of objectBindings) {
-              bindings.set(objectBinding.name, {
+              entries.push([objectBinding.name, {
                 kind: declarationIsConst ? 'initializer' : 'mutable-binding',
                 expressionNode: initializerExpression,
                 staticProjection: { kind: 'object-property', property: objectBinding.property }
-              });
+              }]);
             }
           }
           continue;
         }
-        bindings.set(bindingName, {
+        entries.push([bindingName, {
           kind: declarationIsConst ? 'initializer' : 'mutable-binding',
           expressionNode: extractVariableDeclarationInitializer(declaration, null)
-        });
+        }]);
       }
     }
 
@@ -723,15 +731,15 @@ function collectVisibleVariableBindingsAtNode(targetNode, compileContext) {
           if (lastSeg && (lastSeg === 'push' || lastSeg === 'pop' || lastSeg === 'shift' || lastSeg === 'unshift'
             || lastSeg === 'splice' || lastSeg === 'reverse' || lastSeg === 'sort' || lastSeg === 'fill'
             || lastSeg === 'copyWithin' || lastSeg === 'set' || lastSeg === 'add' || lastSeg === 'delete' || lastSeg === 'clear')) {
-            bindings.set(pathSegments[0], { kind: 'mutated' });
+            entries.push([pathSegments[0], { kind: 'mutated' }]);
           }
         } else if (n.name === 'assignmentExpression') {
           for (const mName of collectMutatedBindingNamesFromExpression(n)) {
-            bindings.set(mName, { kind: 'mutated' });
+            entries.push([mName, { kind: 'mutated' }]);
           }
         }
       });
-      return;
+      return entries;
     }
 
     const expressionNode = (expressionStatementNode.children || []).find(
@@ -739,36 +747,48 @@ function collectVisibleVariableBindingsAtNode(targetNode, compileContext) {
     ) || null;
     const mutatedBindingNames = collectMutatedBindingNamesFromExpression(expressionNode);
     for (const bindingName of mutatedBindingNames) {
-      bindings.set(bindingName, { kind: 'mutated' });
+      entries.push([bindingName, { kind: 'mutated' }]);
     }
     const assignmentExpressionNode = expressionNode ? (expressionNode.children || []).find(
       (child) => child && child.kind === 'nonterminal' && child.name === 'assignmentExpression'
     ) : null;
     if (!assignmentExpressionNode) {
-      return;
+      return entries;
     }
 
     const assignmentChildren = assignmentExpressionNode.children || [];
     if (assignmentChildren.length !== 3) {
-      return;
+      return entries;
     }
     const operatorToken = (assignmentChildren[1].children || []).find(
       (child) => child && child.kind === 'terminal'
     );
     if (!operatorToken || operatorToken.value !== '=') {
-      return;
+      return entries;
     }
 
     const lhsIdentifier = lowerIdentifierFromLeftHandSideExpression(assignmentChildren[0], null);
     if (!lhsIdentifier || lhsIdentifier.includes('.')) {
-      return;
+      return entries;
     }
-    bindings.set(lhsIdentifier, { kind: 'mutated' });
+    entries.push([lhsIdentifier, { kind: 'mutated' }]);
+    return entries;
+  }
+
+  function processStatement(statementNode) {
+    let entries = stmtCache.get(statementNode);
+    if (!entries) {
+      entries = computeStatementBindings(statementNode);
+      stmtCache.set(statementNode, entries);
+    }
+    for (let i = 0; i < entries.length; i += 1) {
+      bindings.set(entries[i][0], entries[i][1]);
+    }
   }
 
   for (const scopeContainer of scopeContainers) {
     const scopeStatements = scopeContainer === compileContext.tree
-      ? extractTopLevelStatementNodes(compileContext.tree)
+      ? (compileContext._topLevelStatementNodes || (compileContext._topLevelStatementNodes = extractTopLevelStatementNodes(compileContext.tree)))
       : extractStatementsFromScopeContainer(scopeContainer);
 
     if (scopeContainer !== compileContext.tree) {
@@ -1134,7 +1154,7 @@ function findBoundVariableInitializerExpressionAtNode(name, node, compileContext
   }
 
   if (!compileContext._boundVariableInitializerCache) {
-    compileContext._boundVariableInitializerCache = new WeakMap();
+    compileContext._boundVariableInitializerCache = new Map();
   }
   if (!compileContext._boundVariableInitializerNullSentinel) {
     compileContext._boundVariableInitializerNullSentinel = Symbol('bound-variable-initializer-null');
@@ -1169,36 +1189,74 @@ function findBoundVariableInitializerExpressionAtNode(name, node, compileContext
     }
   }
 
+  const stmtVarInitCache = compileContext._stmtVarInitCache || (compileContext._stmtVarInitCache = new Map());
+  function getStatementVarInits(statementNode) {
+    let varInits = stmtVarInitCache.get(statementNode);
+    if (varInits) {
+      return varInits;
+    }
+    varInits = null;
+    const stmtFirst = (statementNode.children || []).find((c) => c && c.kind === 'nonterminal');
+    if (stmtFirst && (stmtFirst.name === 'functionDeclaration' || stmtFirst.name === 'classDeclaration'
+      || stmtFirst.name === 'asyncFunctionDeclaration' || stmtFirst.name === 'expressionStatement')) {
+      stmtVarInitCache.set(statementNode, new Map());
+      return null;
+    }
+    if (stmtFirst && stmtFirst.name === 'declaration') {
+      const declChild = (stmtFirst.children || []).find((c) => c && c.kind === 'nonterminal');
+      if (declChild && (declChild.name === 'hoistableDeclaration' || declChild.name === 'classDeclaration'
+        || declChild.name === 'functionDeclaration' || declChild.name === 'asyncFunctionDeclaration')) {
+        stmtVarInitCache.set(statementNode, new Map());
+        return null;
+      }
+    }
+    let declarationNode = (statementNode.children || []).find(
+      (child) => child
+        && child.kind === 'nonterminal'
+        && (child.name === 'variableStatement' || child.name === 'letDeclaration' || child.name === 'constDeclaration' || child.name === 'lexicalDeclaration')
+    ) || null;
+    if (!declarationNode && stmtFirst && stmtFirst.name === 'declaration') {
+      declarationNode = findFirstNonterminal(stmtFirst, 'lexicalDeclaration');
+      if (!declarationNode) declarationNode = findFirstNonterminal(stmtFirst, 'variableStatement');
+      if (!declarationNode) declarationNode = findFirstNonterminal(stmtFirst, 'letDeclaration');
+      if (!declarationNode) declarationNode = findFirstNonterminal(stmtFirst, 'constDeclaration');
+    } else if (!declarationNode) {
+      declarationNode = findFirstNonterminal(statementNode, 'variableStatement');
+      if (!declarationNode) declarationNode = findFirstNonterminal(statementNode, 'letDeclaration');
+      if (!declarationNode) declarationNode = findFirstNonterminal(statementNode, 'constDeclaration');
+      if (!declarationNode) declarationNode = findFirstNonterminal(statementNode, 'lexicalDeclaration');
+    }
+    if (declarationNode) {
+      const declarationListNode = (declarationNode.children || []).find(
+        (child) => child && child.kind === 'nonterminal' && child.name === 'variableDeclarationList'
+      ) || findFirstNonterminal(declarationNode, 'variableDeclarationList');
+      for (const variableDeclaration of extractVariableDeclarations(declarationListNode, null)) {
+        const varName = extractVariableDeclarationName(variableDeclaration, null);
+        if (varName) {
+          if (!varInits) varInits = new Map();
+          if (!varInits.has(varName)) {
+            varInits.set(varName, extractVariableDeclarationInitializer(variableDeclaration, null));
+          }
+        }
+      }
+    }
+    stmtVarInitCache.set(statementNode, varInits || new Map());
+    return varInits;
+  }
+
   for (let i = scopeContainers.length - 1; i >= 0; i -= 1) {
     const scopeContainer = scopeContainers[i];
     const statements = scopeContainer === compileContext.tree
-      ? extractTopLevelStatementNodes(compileContext.tree)
+      ? (compileContext._topLevelStatementNodes || (compileContext._topLevelStatementNodes = extractTopLevelStatementNodes(compileContext.tree)))
       : extractStatementsFromScopeContainer(scopeContainer);
     for (const statementNode of statements) {
       if (nodeContainsTarget(statementNode, node)) {
         break;
       }
 
-      let declarationNode = (statementNode.children || []).find(
-        (child) => child
-          && child.kind === 'nonterminal'
-          && (child.name === 'variableStatement' || child.name === 'letDeclaration' || child.name === 'constDeclaration' || child.name === 'lexicalDeclaration')
-      ) || null;
-      if (!declarationNode) declarationNode = findFirstNonterminal(statementNode, 'variableStatement');
-      if (!declarationNode) declarationNode = findFirstNonterminal(statementNode, 'letDeclaration');
-      if (!declarationNode) declarationNode = findFirstNonterminal(statementNode, 'constDeclaration');
-      if (!declarationNode) declarationNode = findFirstNonterminal(statementNode, 'lexicalDeclaration');
-      if (!declarationNode) {
-        continue;
-      }
-
-      const declarationListNode = (declarationNode.children || []).find(
-        (child) => child && child.kind === 'nonterminal' && child.name === 'variableDeclarationList'
-      ) || findFirstNonterminal(declarationNode, 'variableDeclarationList');
-      for (const variableDeclaration of extractVariableDeclarations(declarationListNode, null)) {
-        if (extractVariableDeclarationName(variableDeclaration, null) === name) {
-          return finish(extractVariableDeclarationInitializer(variableDeclaration, null));
-        }
+      const varInits = getStatementVarInits(statementNode);
+      if (varInits && varInits.has(name)) {
+        return finish(varInits.get(name));
       }
     }
     if (scopeContainer !== compileContext.tree
@@ -1361,8 +1419,8 @@ function buildCompileContext(tree, hostRegistry, optionsArg = {}) {
       ...topLevelCallArgumentFunctionExpressionBindings.map((binding) => [binding.functionExpressionNode, binding.symbolName]),
       ...topLevelForEachArrowFunctionBindings.map((binding) => [binding.arrowFunctionNode, binding.symbolName])
     ]),
-    _visibleVariableBindingsCache: new WeakMap(),
-    _staticModelCache: new WeakMap(),
+    _visibleVariableBindingsCache: new Map(),
+    _staticModelCache: new Map(),
     _staticModelNullSentinel: Symbol('static-model-null'),
     hasLambdaCapturePayload,
     functionReturnTypes,
@@ -1960,8 +2018,8 @@ function buildCallableIterationContext(
     _staticModelCache: iterStaticModelCache,
     _staticModelNullSentinel: iterStaticModelNullSentinel,
     _visibleVariableBindingsCache: iterVisibleBindingsCache,
-    _inferExprTypeCache: new WeakMap(),
-    _inferExprTypeActive: new WeakSet(),
+    _inferExprTypeCache: new Map(),
+    _inferExprTypeActive: new Set(),
     topLevelFunctionExpressionSymbols: baseCompileContext ? baseCompileContext.topLevelFunctionExpressionSymbols : new Map(),
     topLevelArrowFunctionSymbols: baseCompileContext ? baseCompileContext.topLevelArrowFunctionSymbols : new Map(),
     topLevelAssignedFunctionExpressionSymbols: baseCompileContext ? baseCompileContext.topLevelAssignedFunctionExpressionSymbols : new Map(),
@@ -2006,9 +2064,9 @@ function collectCallableParameterCppTypes(tree, baseCompileContext = null) {
   const hasPrototypeCallable = Array.from(callableByKey.keys())
     .some((key) => key.includes('.prototype.'));
 
-  const iterStaticModelCache = (baseCompileContext && baseCompileContext._staticModelCache) || new WeakMap();
+  const iterStaticModelCache = (baseCompileContext && baseCompileContext._staticModelCache) || new Map();
   const iterStaticModelNullSentinel = (baseCompileContext && baseCompileContext._staticModelNullSentinel) || Symbol('iter-static-model-null');
-  const iterVisibleBindingsCache = (baseCompileContext && baseCompileContext._visibleVariableBindingsCache) || new WeakMap();
+  const iterVisibleBindingsCache = (baseCompileContext && baseCompileContext._visibleVariableBindingsCache) || new Map();
   const mergeCallbackParamTypeHints = (callbackExprNode, hintedCppTypes = []) => {
     const callbackNode = resolveCallableNodeFromExpression(
       callbackExprNode,

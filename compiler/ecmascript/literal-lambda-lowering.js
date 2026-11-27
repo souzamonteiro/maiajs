@@ -59,7 +59,7 @@ function hoistConsolePiece(cppType, expr, canHoistConsolePiece, compileContext) 
 function lowerConsoleConcatPieceAsCString(pieceNode, compileContext) {
   if (compileContext && pieceNode && typeof pieceNode === 'object') {
     if (!compileContext._consoleConcatPieceCache) {
-      compileContext._consoleConcatPieceCache = new WeakMap();
+      compileContext._consoleConcatPieceCache = new Map();
     }
     const cachedPiece = compileContext._consoleConcatPieceCache.get(pieceNode);
     const pieceIdent = _ll().findFirstIdentifierValue(pieceNode);
@@ -245,7 +245,7 @@ function lowerConsoleConcatPieceAsCString(pieceNode, compileContext) {
 function tryLowerConsoleLogConcatExpression(expressionNode, compileContext) {
   if (compileContext && expressionNode && typeof expressionNode === 'object') {
     if (!compileContext._consoleConcatExprCache) {
-      compileContext._consoleConcatExprCache = new WeakMap();
+      compileContext._consoleConcatExprCache = new Map();
     }
     const cachedExpr = compileContext._consoleConcatExprCache.get(expressionNode);
     if (cachedExpr !== undefined) {
@@ -1205,8 +1205,8 @@ function resetStatementLoweringState(compileContext) {
     return;
   }
   compileContext._preludeStatements = [];
-  compileContext._consoleConcatExprCache = new WeakMap();
-  compileContext._consoleConcatPieceCache = new WeakMap();
+  compileContext._consoleConcatExprCache = new Map();
+  compileContext._consoleConcatPieceCache = new Map();
 }
 
 function lowerArrayLiteralValue(arrayLiteralNode, compileContext) {

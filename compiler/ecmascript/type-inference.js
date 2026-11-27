@@ -3,22 +3,26 @@
 let _tiDeps = null;
 function _ti() { return _tiDeps; }
 
+const _nullInferExprTypeCache = new Map();
+const _nullInferExprTypeActive = new Set();
+
 function inferExprType(node, compileContext = null) {
   if (!node || node.kind !== 'nonterminal') { return 'any'; }
-  if (compileContext) {
-    if (!compileContext._inferExprTypeCache) compileContext._inferExprTypeCache = new WeakMap();
-    if (!compileContext._inferExprTypeActive) compileContext._inferExprTypeActive = new WeakSet();
-    if (compileContext._inferExprTypeCache.has(node)) return compileContext._inferExprTypeCache.get(node);
-    if (compileContext._inferExprTypeActive.has(node)) return 'any';
-    compileContext._inferExprTypeActive.add(node);
+  const cache = compileContext
+    ? (compileContext._inferExprTypeCache || (compileContext._inferExprTypeCache = new Map()))
+    : _nullInferExprTypeCache;
+  const active = compileContext
+    ? (compileContext._inferExprTypeActive || (compileContext._inferExprTypeActive = new Set()))
+    : _nullInferExprTypeActive;
+  if (!compileContext && cache.size > 65536) {
+    cache.clear();
   }
+  if (cache.has(node)) return cache.get(node);
+  if (active.has(node)) return 'any';
+  active.add(node);
   const result = _inferExprTypeUncached(node, compileContext);
-  if (compileContext && compileContext._inferExprTypeActive) {
-    compileContext._inferExprTypeActive.delete(node);
-  }
-  if (compileContext && compileContext._inferExprTypeCache) {
-    compileContext._inferExprTypeCache.set(node, result);
-  }
+  active.delete(node);
+  cache.set(node, result);
   return result;
 }
 
@@ -1007,7 +1011,7 @@ function inferFunctionReturnCppType(functionDeclarationNode, returnTypeMap = new
         localBindingCppTypes.set(variableName, 'void*');
         continue;
       }
-      const nullCacheCtx = analysisContext ? (analysisContext._nullInferCtx || (analysisContext._nullInferCtx = { _inferExprTypeCache: new WeakMap(), _inferExprTypeActive: new WeakSet() })) : null;
+      const nullCacheCtx = analysisContext ? (analysisContext._nullInferCtx || (analysisContext._nullInferCtx = { _inferExprTypeCache: new Map(), _inferExprTypeActive: new Set() })) : null;
       const inferredType = cppArgType(inferExprType(initializerExpr, nullCacheCtx));
       localBindingCppTypes.set(variableName, inferredType);
     }
@@ -1046,12 +1050,12 @@ function inferTopLevelFunctionReturnTypes(tree) {
   const analysisContext = {
     tree,
     objectLiteralPropertyTypesByFunctionNode: _ti().collectTopLevelObjectLiteralPropertyTypeInfo(tree),
-    _visibleVariableBindingsCache: new WeakMap(),
-    _staticModelCache: new WeakMap(),
+    _visibleVariableBindingsCache: new Map(),
+    _staticModelCache: new Map(),
     _staticModelNullSentinel: Symbol('analysis-static-model-null'),
-    _fnReturnScanCache: new WeakMap(),
-    _inferExprTypeCache: new WeakMap(),
-    _inferExprTypeActive: new WeakSet()
+    _fnReturnScanCache: new Map(),
+    _inferExprTypeCache: new Map(),
+    _inferExprTypeActive: new Set()
   };
   const returnTypes = new Map();
 
@@ -1162,8 +1166,8 @@ function refineFunctionReturnTypesWithParameterInfo(tree, returnTypes, callableP
     tree,
     objectLiteralPropertyTypesByFunctionNode: _ti().collectTopLevelObjectLiteralPropertyTypeInfo(tree),
     callableParameterTypesByNode,
-    _visibleVariableBindingsCache: new WeakMap(),
-    _staticModelCache: new WeakMap(),
+    _visibleVariableBindingsCache: new Map(),
+    _staticModelCache: new Map(),
     _staticModelNullSentinel: Symbol('analysis-static-model-null')
   };
 

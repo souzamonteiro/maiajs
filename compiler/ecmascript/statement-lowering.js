@@ -626,7 +626,7 @@ function lowerVariableDeclarations(statementNode, compileContext, indent = '  ')
     if (compileContext) {
       if (!compileContext.localVariables) compileContext.localVariables = new Map();
       compileContext.localVariables.set(variableName, inferredFromLoweredInit);
-      compileContext._consoleConcatExprCache = new WeakMap();
+      compileContext._consoleConcatExprCache = new Map();
     }
     lowered.push(`${indent}${constQualifier}${inferredFromLoweredInit} ${_sl().sanitizeCppIdentifier(variableName)} = ${initValue};`);
     if (pendingClosureBind) {

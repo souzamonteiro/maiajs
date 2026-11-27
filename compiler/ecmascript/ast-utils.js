@@ -4,8 +4,8 @@
  * Pure AST traversal, indexing, and lookup utilities shared across MaiaJS compiler passes.
  */
 
-const TREE_NAV_CACHE = new WeakMap();
-const FIRST_NONTERMINAL_CACHE = new WeakMap();
+const TREE_NAV_CACHE = new Map();
+const FIRST_NONTERMINAL_CACHE = new Map();
 
 function walk(node, visit) {
   if (!node || typeof node !== 'object') {
@@ -72,6 +72,7 @@ function getTreeNavigationIndex(root) {
   indexNode(root, null);
 
   const index = { parentByNode, enterByNode, exitByNode };
+  if (TREE_NAV_CACHE.size > 2048) TREE_NAV_CACHE.delete(TREE_NAV_CACHE.keys().next().value);
   TREE_NAV_CACHE.set(root, index);
   return index;
 }
@@ -211,6 +212,7 @@ function findFirstNonterminal(node, nonterminalName = '') {
   }
   if (!cachedByName) {
     cachedByName = new Map();
+    if (FIRST_NONTERMINAL_CACHE.size > 65536) FIRST_NONTERMINAL_CACHE.clear();
     FIRST_NONTERMINAL_CACHE.set(node, cachedByName);
   }
   cachedByName.set(nonterminalName, found || null);
