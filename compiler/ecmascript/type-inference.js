@@ -788,8 +788,8 @@ function inferReturnExpressionCppType(expressionNode, returnTypeMap = new Map(),
     return 'int';
   }
 
-  const analysisCompileContext = analysisContext && analysisContext.tree
-    ? {
+  const analysisCompileContext = (analysisContext && analysisContext.tree)
+    ? (analysisContext._analysisCompileContext || (analysisContext._analysisCompileContext = {
       tree: analysisContext.tree,
       strictLowering: false,
       loweringWarnings: [],
@@ -798,12 +798,18 @@ function inferReturnExpressionCppType(expressionNode, returnTypeMap = new Map(),
       objectLiteralPropertyTypesByFunctionNode: analysisContext.objectLiteralPropertyTypesByFunctionNode || null,
       callableParameterTypesByNode: analysisContext.callableParameterTypesByNode || null,
       _visibleVariableBindingsCache: analysisContext._visibleVariableBindingsCache || null,
+      _stmtBindingsCache: analysisContext._stmtBindingsCache || null,
       _staticModelCache: analysisContext._staticModelCache || null,
+      _staticModelSelfCache: analysisContext._staticModelSelfCache || null,
       _staticModelNullSentinel: analysisContext._staticModelNullSentinel || null,
       _inferExprTypeCache: analysisContext._inferExprTypeCache || null,
       _inferExprTypeActive: analysisContext._inferExprTypeActive || null
-    }
+    }))
     : null;
+  if (analysisCompileContext) {
+    analysisCompileContext.functionReturnTypes = returnTypeMap;
+    analysisCompileContext.callableParameterTypesByNode = analysisContext.callableParameterTypesByNode || null;
+  }
 
   let loweredExprForTypeHint = null;
   let isSmallExprForHint = true;
@@ -827,17 +833,36 @@ function inferReturnExpressionCppType(expressionNode, returnTypeMap = new Map(),
   const nestedLogicalNode = expressionNode.name === 'logicalORExpression' || expressionNode.name === 'logicalANDExpression'
     ? expressionNode
     : (_ti().findFirstNonterminal(expressionNode, 'logicalORExpression') || _ti().findFirstNonterminal(expressionNode, 'logicalANDExpression'));
-  const logicalOperatorTokens = ((nestedLogicalNode && nestedLogicalNode.children) || [])
-    .filter((child) => child && child.kind === 'terminal')
-    .map((child) => String(child.value || '').trim())
-    .filter((token) => token === '||' || token === '&&');
-  if (logicalOperatorTokens.length > 0 && analysisCompileContext && isSmallExprForHint) {
-    const logicalOperands = ((nestedLogicalNode && nestedLogicalNode.children) || []).filter(
-      (child) => child && child.kind === 'nonterminal'
-    );
-    const loweredOperands = logicalOperands.map((operandNode) => _ti().lowerExpressionValue(operandNode, analysisCompileContext));
-    if (loweredOperands.length >= 2 && loweredOperands.every((expr) => isStringLikeLoweredReturnExpression(expr))) {
-      return 'const char*';
+  if (nestedLogicalNode && nestedLogicalNode.children && analysisCompileContext && isSmallExprForHint) {
+    const logicalChildren = nestedLogicalNode.children;
+    let hasLogicalOp = false;
+    for (let li = 0; li < logicalChildren.length; li += 1) {
+      const child = logicalChildren[li];
+      if (child && child.kind === 'terminal') {
+        const tok = String(child.value || '').trim();
+        if (tok === '||' || tok === '&&') {
+          hasLogicalOp = true;
+          break;
+        }
+      }
+    }
+    if (hasLogicalOp) {
+      let operandCount = 0;
+      let allStringLike = true;
+      for (let li = 0; li < logicalChildren.length; li += 1) {
+        const child = logicalChildren[li];
+        if (child && child.kind === 'nonterminal') {
+          operandCount += 1;
+          const expr = _ti().lowerExpressionValue(child, analysisCompileContext);
+          if (!isStringLikeLoweredReturnExpression(expr)) {
+            allStringLike = false;
+            break;
+          }
+        }
+      }
+      if (operandCount >= 2 && allStringLike) {
+        return 'const char*';
+      }
     }
   }
 
@@ -986,17 +1011,34 @@ function inferFunctionReturnCppType(functionDeclarationNode, returnTypeMap = new
     retExprNodes = [];
     localBindingCppTypes = new Map();
 
-  for (const statementNode of statementNodes) {
+  for (let si = 0; si < statementNodes.length; si += 1) {
+    const statementNode = statementNodes[si];
     collectReturnExpressionNodesFromStatement(statementNode, retExprNodes);
-    const declarationNode = (statementNode.children || []).find(
-      (child) => child
-        && child.kind === 'nonterminal'
-        && (child.name === 'variableStatement' || child.name === 'letDeclaration' || child.name === 'constDeclaration')
-    );
-    const declarationListNode = declarationNode
-      ? (declarationNode.children || []).find((child) => child && child.kind === 'nonterminal' && child.name === 'variableDeclarationList')
-      : null;
-    for (const variableDeclaration of _ti().extractVariableDeclarations(declarationListNode)) {
+    const stmtChildren = statementNode.children;
+    let declarationNode = null;
+    if (stmtChildren) {
+      for (let ci = 0; ci < stmtChildren.length; ci += 1) {
+        const child = stmtChildren[ci];
+        if (child && child.kind === 'nonterminal' && (child.name === 'variableStatement' || child.name === 'letDeclaration' || child.name === 'constDeclaration')) {
+          declarationNode = child;
+          break;
+        }
+      }
+    }
+    let declarationListNode = null;
+    if (declarationNode && declarationNode.children) {
+      const declChildren = declarationNode.children;
+      for (let ci = 0; ci < declChildren.length; ci += 1) {
+        const child = declChildren[ci];
+        if (child && child.kind === 'nonterminal' && child.name === 'variableDeclarationList') {
+          declarationListNode = child;
+          break;
+        }
+      }
+    }
+    const varDecls = _ti().extractVariableDeclarations(declarationListNode);
+    for (let vi = 0; vi < varDecls.length; vi += 1) {
+      const variableDeclaration = varDecls[vi];
       const variableName = _ti().extractVariableDeclarationName(variableDeclaration);
       const initializerExpr = _ti().extractVariableDeclarationInitializer(variableDeclaration);
       if (!variableName || !initializerExpr) {
@@ -1028,19 +1070,33 @@ function inferFunctionReturnCppType(functionDeclarationNode, returnTypeMap = new
   }
   }
 
-  const returnCppTypes = retExprNodes.map((expr) => inferReturnExpressionCppType(
-      expr,
-      returnTypeMap,
-      localBindingCppTypes,
-      {
-        ...(analysisContext || {}),
-        currentFunctionNode: functionDeclarationNode
-      }
-    ));
+  const returnCppTypes = [];
+  if (analysisContext) {
+    const prevFnNode = analysisContext.currentFunctionNode;
+    analysisContext.currentFunctionNode = functionDeclarationNode;
+    for (let ri = 0; ri < retExprNodes.length; ri += 1) {
+      returnCppTypes.push(inferReturnExpressionCppType(
+        retExprNodes[ri],
+        returnTypeMap,
+        localBindingCppTypes,
+        analysisContext
+      ));
+    }
+    analysisContext.currentFunctionNode = prevFnNode;
+  } else {
+    for (let ri = 0; ri < retExprNodes.length; ri += 1) {
+      returnCppTypes.push(inferReturnExpressionCppType(
+        retExprNodes[ri],
+        returnTypeMap,
+        localBindingCppTypes,
+        { currentFunctionNode: functionDeclarationNode }
+      ));
+    }
+  }
   return mergeReturnCppTypes(returnCppTypes);
 }
 
-function inferTopLevelFunctionReturnTypes(tree) {
+function inferTopLevelFunctionReturnTypes(tree, sharedCaches) {
   const declarations = _ti().collectTopLevelFunctionDeclarations(tree);
   const functionExpressionBindings = _ti().collectTopLevelFunctionExpressionBindings(tree);
   const arrowFunctionBindings = _ti().collectTopLevelArrowFunctionBindings(tree);
@@ -1050,47 +1106,50 @@ function inferTopLevelFunctionReturnTypes(tree) {
   const analysisContext = {
     tree,
     objectLiteralPropertyTypesByFunctionNode: _ti().collectTopLevelObjectLiteralPropertyTypeInfo(tree),
-    _visibleVariableBindingsCache: new Map(),
-    _staticModelCache: new Map(),
-    _staticModelNullSentinel: Symbol('analysis-static-model-null'),
-    _fnReturnScanCache: new Map(),
+    _visibleVariableBindingsCache: (sharedCaches && sharedCaches._visibleVariableBindingsCache) || new Map(),
+    _stmtBindingsCache: (sharedCaches && sharedCaches._stmtBindingsCache) || new Map(),
+    _staticModelCache: (sharedCaches && sharedCaches._staticModelCache) || new Map(),
+    _staticModelSelfCache: (sharedCaches && sharedCaches._staticModelSelfCache) || new Map(),
+    _staticModelNullSentinel: (sharedCaches && sharedCaches._staticModelNullSentinel) || Symbol('analysis-static-model-null'),
+    _fnReturnScanCache: (sharedCaches && sharedCaches._fnReturnScanCache) || new Map(),
     _inferExprTypeCache: new Map(),
     _inferExprTypeActive: new Set()
   };
   const returnTypes = new Map();
 
-  for (const functionDeclaration of declarations) {
-    const functionName = _ti().extractFunctionDeclarationName(functionDeclaration);
+  for (let d = 0; d < declarations.length; d += 1) {
+    const functionName = _ti().extractFunctionDeclarationName(declarations[d]);
     if (functionName) {
       returnTypes.set(functionName, 'int');
     }
   }
 
-  for (const { bindingName } of functionExpressionBindings) {
-    returnTypes.set(bindingName, 'int');
+  for (let d = 0; d < functionExpressionBindings.length; d += 1) {
+    returnTypes.set(functionExpressionBindings[d].bindingName, 'int');
   }
 
-  for (const { bindingName } of arrowFunctionBindings) {
-    returnTypes.set(bindingName, 'int');
+  for (let d = 0; d < arrowFunctionBindings.length; d += 1) {
+    returnTypes.set(arrowFunctionBindings[d].bindingName, 'int');
   }
 
-  for (const { symbolName } of assignedFunctionExpressionBindings) {
-    returnTypes.set(symbolName, 'int');
+  for (let d = 0; d < assignedFunctionExpressionBindings.length; d += 1) {
+    returnTypes.set(assignedFunctionExpressionBindings[d].symbolName, 'int');
   }
 
-  for (const { symbolName } of objectLiteralFunctionExpressionBindings) {
-    returnTypes.set(symbolName, 'int');
+  for (let d = 0; d < objectLiteralFunctionExpressionBindings.length; d += 1) {
+    returnTypes.set(objectLiteralFunctionExpressionBindings[d].symbolName, 'int');
   }
 
-  for (const { symbolName } of callArgumentFunctionExpressionBindings) {
-    returnTypes.set(symbolName, 'int');
+  for (let d = 0; d < callArgumentFunctionExpressionBindings.length; d += 1) {
+    returnTypes.set(callArgumentFunctionExpressionBindings[d].symbolName, 'int');
   }
 
   const maxIterations = Math.min(16, declarations.length + functionExpressionBindings.length + arrowFunctionBindings.length + assignedFunctionExpressionBindings.length + objectLiteralFunctionExpressionBindings.length + callArgumentFunctionExpressionBindings.length + 1);
   for (let i = 0; i < maxIterations; i += 1) {
     let changed = false;
 
-    for (const functionDeclaration of declarations) {
+    for (let d = 0; d < declarations.length; d += 1) {
+      const functionDeclaration = declarations[d];
       const functionName = _ti().extractFunctionDeclarationName(functionDeclaration);
       if (!functionName) {
         continue;
@@ -1103,42 +1162,47 @@ function inferTopLevelFunctionReturnTypes(tree) {
       }
     }
 
-    for (const { bindingName, functionExpressionNode } of functionExpressionBindings) {
-      const inferredType = inferFunctionReturnCppType(functionExpressionNode, returnTypes, analysisContext);
-      if (returnTypes.get(bindingName) !== inferredType) {
-        returnTypes.set(bindingName, inferredType);
+    for (let d = 0; d < functionExpressionBindings.length; d += 1) {
+      const item = functionExpressionBindings[d];
+      const inferredType = inferFunctionReturnCppType(item.functionExpressionNode, returnTypes, analysisContext);
+      if (returnTypes.get(item.bindingName) !== inferredType) {
+        returnTypes.set(item.bindingName, inferredType);
         changed = true;
       }
     }
 
-    for (const { bindingName, arrowFunctionNode } of arrowFunctionBindings) {
-      const inferredType = inferFunctionReturnCppType(arrowFunctionNode, returnTypes, analysisContext);
-      if (returnTypes.get(bindingName) !== inferredType) {
-        returnTypes.set(bindingName, inferredType);
+    for (let d = 0; d < arrowFunctionBindings.length; d += 1) {
+      const item = arrowFunctionBindings[d];
+      const inferredType = inferFunctionReturnCppType(item.arrowFunctionNode, returnTypes, analysisContext);
+      if (returnTypes.get(item.bindingName) !== inferredType) {
+        returnTypes.set(item.bindingName, inferredType);
         changed = true;
       }
     }
 
-    for (const { symbolName, functionExpressionNode } of assignedFunctionExpressionBindings) {
-      const inferredType = inferFunctionReturnCppType(functionExpressionNode, returnTypes, analysisContext);
-      if (returnTypes.get(symbolName) !== inferredType) {
-        returnTypes.set(symbolName, inferredType);
+    for (let d = 0; d < assignedFunctionExpressionBindings.length; d += 1) {
+      const item = assignedFunctionExpressionBindings[d];
+      const inferredType = inferFunctionReturnCppType(item.functionExpressionNode, returnTypes, analysisContext);
+      if (returnTypes.get(item.symbolName) !== inferredType) {
+        returnTypes.set(item.symbolName, inferredType);
         changed = true;
       }
     }
 
-    for (const { symbolName, functionExpressionNode } of objectLiteralFunctionExpressionBindings) {
-      const inferredType = inferFunctionReturnCppType(functionExpressionNode, returnTypes, analysisContext);
-      if (returnTypes.get(symbolName) !== inferredType) {
-        returnTypes.set(symbolName, inferredType);
+    for (let d = 0; d < objectLiteralFunctionExpressionBindings.length; d += 1) {
+      const item = objectLiteralFunctionExpressionBindings[d];
+      const inferredType = inferFunctionReturnCppType(item.functionExpressionNode, returnTypes, analysisContext);
+      if (returnTypes.get(item.symbolName) !== inferredType) {
+        returnTypes.set(item.symbolName, inferredType);
         changed = true;
       }
     }
 
-    for (const { symbolName, functionExpressionNode } of callArgumentFunctionExpressionBindings) {
-      const inferredType = inferFunctionReturnCppType(functionExpressionNode, returnTypes, analysisContext);
-      if (returnTypes.get(symbolName) !== inferredType) {
-        returnTypes.set(symbolName, inferredType);
+    for (let d = 0; d < callArgumentFunctionExpressionBindings.length; d += 1) {
+      const item = callArgumentFunctionExpressionBindings[d];
+      const inferredType = inferFunctionReturnCppType(item.functionExpressionNode, returnTypes, analysisContext);
+      if (returnTypes.get(item.symbolName) !== inferredType) {
+        returnTypes.set(item.symbolName, inferredType);
         changed = true;
       }
     }
@@ -1151,7 +1215,7 @@ function inferTopLevelFunctionReturnTypes(tree) {
   return returnTypes;
 }
 
-function refineFunctionReturnTypesWithParameterInfo(tree, returnTypes, callableParameterTypesByNode) {
+function refineFunctionReturnTypesWithParameterInfo(tree, returnTypes, callableParameterTypesByNode, sharedCaches) {
   if (!tree || !returnTypes || !callableParameterTypesByNode) {
     return returnTypes;
   }
@@ -1166,15 +1230,22 @@ function refineFunctionReturnTypesWithParameterInfo(tree, returnTypes, callableP
     tree,
     objectLiteralPropertyTypesByFunctionNode: _ti().collectTopLevelObjectLiteralPropertyTypeInfo(tree),
     callableParameterTypesByNode,
-    _visibleVariableBindingsCache: new Map(),
-    _staticModelCache: new Map(),
-    _staticModelNullSentinel: Symbol('analysis-static-model-null')
+    _visibleVariableBindingsCache: (sharedCaches && sharedCaches._visibleVariableBindingsCache) || new Map(),
+    _stmtBindingsCache: (sharedCaches && sharedCaches._stmtBindingsCache) || new Map(),
+    _staticModelCache: (sharedCaches && sharedCaches._staticModelCache) || new Map(),
+    _staticModelSelfCache: (sharedCaches && sharedCaches._staticModelSelfCache) || new Map(),
+    _staticModelNullSentinel: (sharedCaches && sharedCaches._staticModelNullSentinel) || Symbol('analysis-static-model-null'),
+    _fnReturnScanCache: (sharedCaches && sharedCaches._fnReturnScanCache) || new Map(),
+    _inferExprTypeCache: new Map(),
+    _inferExprTypeActive: new Set()
   };
 
-  for (let i = 0; i < declarations.length + functionExpressionBindings.length + arrowFunctionBindings.length + assignedFunctionExpressionBindings.length + objectLiteralFunctionExpressionBindings.length + callArgumentFunctionExpressionBindings.length + 1; i += 1) {
+  const maxIterations = Math.min(16, declarations.length + functionExpressionBindings.length + arrowFunctionBindings.length + assignedFunctionExpressionBindings.length + objectLiteralFunctionExpressionBindings.length + callArgumentFunctionExpressionBindings.length + 1);
+  for (let i = 0; i < maxIterations; i += 1) {
     let changed = false;
 
-    for (const functionDeclaration of declarations) {
+    for (let d = 0; d < declarations.length; d += 1) {
+      const functionDeclaration = declarations[d];
       const functionName = _ti().extractFunctionDeclarationName(functionDeclaration);
       if (!functionName) {
         continue;
@@ -1187,42 +1258,47 @@ function refineFunctionReturnTypesWithParameterInfo(tree, returnTypes, callableP
       }
     }
 
-    for (const { bindingName, functionExpressionNode } of functionExpressionBindings) {
-      const inferredType = inferFunctionReturnCppType(functionExpressionNode, returnTypes, analysisContext);
-      if (returnTypes.get(bindingName) !== inferredType) {
-        returnTypes.set(bindingName, inferredType);
+    for (let d = 0; d < functionExpressionBindings.length; d += 1) {
+      const item = functionExpressionBindings[d];
+      const inferredType = inferFunctionReturnCppType(item.functionExpressionNode, returnTypes, analysisContext);
+      if (returnTypes.get(item.bindingName) !== inferredType) {
+        returnTypes.set(item.bindingName, inferredType);
         changed = true;
       }
     }
 
-    for (const { bindingName, arrowFunctionNode } of arrowFunctionBindings) {
-      const inferredType = inferFunctionReturnCppType(arrowFunctionNode, returnTypes, analysisContext);
-      if (returnTypes.get(bindingName) !== inferredType) {
-        returnTypes.set(bindingName, inferredType);
+    for (let d = 0; d < arrowFunctionBindings.length; d += 1) {
+      const item = arrowFunctionBindings[d];
+      const inferredType = inferFunctionReturnCppType(item.arrowFunctionNode, returnTypes, analysisContext);
+      if (returnTypes.get(item.bindingName) !== inferredType) {
+        returnTypes.set(item.bindingName, inferredType);
         changed = true;
       }
     }
 
-    for (const { symbolName, functionExpressionNode } of assignedFunctionExpressionBindings) {
-      const inferredType = inferFunctionReturnCppType(functionExpressionNode, returnTypes, analysisContext);
-      if (returnTypes.get(symbolName) !== inferredType) {
-        returnTypes.set(symbolName, inferredType);
+    for (let d = 0; d < assignedFunctionExpressionBindings.length; d += 1) {
+      const item = assignedFunctionExpressionBindings[d];
+      const inferredType = inferFunctionReturnCppType(item.functionExpressionNode, returnTypes, analysisContext);
+      if (returnTypes.get(item.symbolName) !== inferredType) {
+        returnTypes.set(item.symbolName, inferredType);
         changed = true;
       }
     }
 
-    for (const { symbolName, functionExpressionNode } of objectLiteralFunctionExpressionBindings) {
-      const inferredType = inferFunctionReturnCppType(functionExpressionNode, returnTypes, analysisContext);
-      if (returnTypes.get(symbolName) !== inferredType) {
-        returnTypes.set(symbolName, inferredType);
+    for (let d = 0; d < objectLiteralFunctionExpressionBindings.length; d += 1) {
+      const item = objectLiteralFunctionExpressionBindings[d];
+      const inferredType = inferFunctionReturnCppType(item.functionExpressionNode, returnTypes, analysisContext);
+      if (returnTypes.get(item.symbolName) !== inferredType) {
+        returnTypes.set(item.symbolName, inferredType);
         changed = true;
       }
     }
 
-    for (const { symbolName, functionExpressionNode } of callArgumentFunctionExpressionBindings) {
-      const inferredType = inferFunctionReturnCppType(functionExpressionNode, returnTypes, analysisContext);
-      if (returnTypes.get(symbolName) !== inferredType) {
-        returnTypes.set(symbolName, inferredType);
+    for (let d = 0; d < callArgumentFunctionExpressionBindings.length; d += 1) {
+      const item = callArgumentFunctionExpressionBindings[d];
+      const inferredType = inferFunctionReturnCppType(item.functionExpressionNode, returnTypes, analysisContext);
+      if (returnTypes.get(item.symbolName) !== inferredType) {
+        returnTypes.set(item.symbolName, inferredType);
         changed = true;
       }
     }

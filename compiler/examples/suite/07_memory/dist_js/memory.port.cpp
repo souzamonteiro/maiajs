@@ -25,6 +25,8 @@ struct __maia_runtime_value {
   long v8;
   long* items;
   int capacity;
+  int fn_id;
+  void* closure_env;
 };
 static void* __maia_runtime_alloc_value(int tag, int a, int b, int c) {
   __maia_runtime_value* v = new __maia_runtime_value();
@@ -50,6 +52,8 @@ static void* __maia_runtime_alloc_value(int tag, int a, int b, int c) {
   v->v8 = 0;
   v->items = 0;
   v->capacity = 0;
+  v->fn_id = 0;
+  v->closure_env = 0;
   if ((tag == 2 || tag == 4) && a > 0) {
     v->items = new long[a];
     v->capacity = a;
@@ -68,22 +72,39 @@ static int __maia_runtime_ensure_array_capacity(__maia_runtime_value* v, int nee
   for (int i = 0; i < next_capacity; i++) { next_items[i] = 0; }
   if (v->items && v->capacity > 0) {
     for (int i = 0; i < v->capacity; i++) { next_items[i] = v->items[i]; }
-    free((void*)v->items);
+    __free((void*)v->items);
   }
   v->items = next_items;
   v->capacity = next_capacity;
   return 0;
 }
 static int __maia_runtime_value_length(void* value) {
+  if (!value || ((unsigned long)value) < 1024) { return 0; }
   __maia_runtime_value* v = (__maia_runtime_value*)value;
-  if (!v) { return 0; }
   if (v->tag == 1 || v->tag == 2) { return v->a; }
-  return 0;
+  if ((v->tag >= 3 && v->tag <= 8) || v->tag == 0x01000001 || v->tag == 0x01000002) { return 0; }
+  const char* s = (const char*)value;
+  int n = 0;
+  while (s[n]) { n++; }
+  return n;
 }
 static long __maia_runtime_value_get_index(void* value, int index) {
+  if (!value || ((unsigned long)value) < 1024 || index < 0) { return 0; }
   __maia_runtime_value* v = (__maia_runtime_value*)value;
-  if (!v || (v->tag != 2 && v->tag != 4) || index < 0 || index >= v->a || !v->items) { return 0; }
-  return v->items[index];
+  int tag = v->tag;
+  if (tag == 2 || tag == 4) {
+    if (index >= v->a || !v->items) { return 0; }
+    return v->items[index];
+  }
+  if ((tag >= 1 && tag <= 8) || (tag >= 1000 && tag <= 2000) || tag == 0x01000001 || tag == 0x01000002) { return 0; }
+  const char* s = (const char*)value;
+  int slen = 0;
+  while (s[slen] && slen <= index) { slen += 1; }
+  if (index >= slen) { return 0; }
+  char* ch = new char[2];
+  ch[0] = s[index];
+  ch[1] = 0;
+  return (long)ch;
 }
 static int __maia_runtime_value_set_index(void* value, int index, long element_value) {
   __maia_runtime_value* v = (__maia_runtime_value*)value;
@@ -94,14 +115,268 @@ static int __maia_runtime_value_set_index(void* value, int index, long element_v
   if (index >= v->a) { v->a = index + 1; }
   return 0;
 }
+static int __maia_array_push(void* arr_ptr, long value) {
+  __maia_runtime_value* b = (__maia_runtime_value*)arr_ptr;
+  if (!b || (b->tag != 2 && b->tag != 4)) { return 0; }
+  __maia_runtime_value_set_index(arr_ptr, b->a, value);
+  return b->a;
+}
+static long __maia_array_pop(void* arr_ptr) {
+  __maia_runtime_value* b = (__maia_runtime_value*)arr_ptr;
+  if (!b || (b->tag != 2 && b->tag != 4) || b->a <= 0) { return 0; }
+  b->a -= 1;
+  return b->items ? b->items[b->a] : 0;
+}
+static int __maia_array_push_spread(void* arr_ptr, void* src_ptr) {
+  __maia_runtime_value* b = (__maia_runtime_value*)arr_ptr;
+  if (!b || (b->tag != 2 && b->tag != 4)) { return 0; }
+  if (!src_ptr || ((unsigned long)src_ptr) < 1024) { return b->a; }
+  int slen = __maia_runtime_value_length(src_ptr);
+  int si = 0;
+  for (si = 0; si < slen; si++) {
+    __maia_array_push(arr_ptr, (long)__maia_runtime_value_get_index(src_ptr, si));
+  }
+  return b->a;
+}
+static int __maia_array_isArray(const void* v) {
+  if (!v || ((unsigned long)v) < 1024) { return 0; }
+  int tag = *((const int*)v);
+  return (tag == 2 || tag == 4) ? 1 : 0;
+}
+static void* __maia_dyn_slice(void* target, int start, int end, int has_end) {
+  if (!target || ((unsigned long)target) < 1024) { return __maia_runtime_alloc_value(2, 0, 0, 0); }
+  int tag = *((const int*)target);
+  if (tag == 2 || tag == 4) {
+    __maia_runtime_value* arr = (__maia_runtime_value*)target;
+    int len = arr->a;
+    int s = start < 0 ? len + start : start;
+    if (s < 0) s = 0; if (s > len) s = len;
+    int e = has_end ? (end < 0 ? len + end : end) : len;
+    if (e < 0) e = 0; if (e > len) e = len;
+    int n = e > s ? e - s : 0;
+    void* out = __maia_runtime_alloc_value(2, n, 0, 0);
+    int i = 0;
+    for (i = 0; i < n; i++) { __maia_runtime_value_set_index(out, i, arr->items[s + i]); }
+    return out;
+  }
+  const char* str = (const char*)target;
+  int len = 0; while (str[len]) len++;
+  int s = start < 0 ? len + start : start;
+  if (s < 0) s = 0; if (s > len) s = len;
+  int e = has_end ? (end < 0 ? len + end : end) : len;
+  if (e < 0) e = 0; if (e > len) e = len;
+  int n = e > s ? e - s : 0;
+  char* out = (char*)__malloc((unsigned long)(n + 1));
+  int i = 0; for (i = 0; i < n; i++) out[i] = str[s + i];
+  out[n] = 0;
+  return (void*)out;
+}
+static int __maia_str_charCodeAt(const char* s, int idx) {
+  if (!s || idx < 0) { return 0; }
+  int i = 0;
+  while (s[i]) {
+    if (i == idx) { return (int)((unsigned char)s[i]); }
+    i++;
+  }
+  return 0;
+}
+static int __maia_str_startsWith(const char* s, const char* prefix) {
+  if (!s || !prefix) { return 0; }
+  int i = 0;
+  while (prefix[i]) {
+    if (s[i] != prefix[i]) { return 0; }
+    i++;
+  }
+  return 1;
+}
+static int __maia_str_startsWith_at(const char* s, const char* prefix, int pos) {
+  if (!s || !prefix) { return 0; }
+  int slen = 0;
+  while (s[slen]) { slen++; }
+  if (pos < 0) { pos = 0; }
+  if (pos > slen) { pos = slen; }
+  int i = 0;
+  while (prefix[i]) {
+    if (pos + i >= slen || s[pos + i] != prefix[i]) { return 0; }
+    i++;
+  }
+  return 1;
+}
+static int __maia_str_endsWith(const char* s, const char* suffix) {
+  if (!s || !suffix) { return 0; }
+  int slen = 0;
+  while (s[slen]) { slen++; }
+  int plen = 0;
+  while (suffix[plen]) { plen++; }
+  if (plen > slen) { return 0; }
+  int i = 0;
+  for (i = 0; i < plen; i++) {
+    if (s[slen - plen + i] != suffix[i]) { return 0; }
+  }
+  return 1;
+}
+static int __maia_str_endsWith_at(const char* s, const char* suffix, int end_pos) {
+  if (!s || !suffix) { return 0; }
+  int slen = 0;
+  while (s[slen]) { slen++; }
+  if (end_pos < 0) { end_pos = 0; }
+  if (end_pos > slen) { end_pos = slen; }
+  int plen = 0;
+  while (suffix[plen]) { plen++; }
+  if (plen > end_pos) { return 0; }
+  int i = 0;
+  for (i = 0; i < plen; i++) {
+    if (s[end_pos - plen + i] != suffix[i]) { return 0; }
+  }
+  return 1;
+}
+static int __maia_str_indexOf(const char* s, const char* sub, int pos) {
+  if (!s || !sub) { return -1; }
+  int slen = 0;
+  while (s[slen]) { slen++; }
+  int plen = 0;
+  while (sub[plen]) { plen++; }
+  if (pos < 0) { pos = 0; }
+  if (pos > slen) { return plen == 0 ? slen : -1; }
+  if (plen == 0) { return pos; }
+  int i = 0;
+  for (i = pos; i + plen <= slen; i++) {
+    int j = 0;
+    while (j < plen && s[i + j] == sub[j]) { j++; }
+    if (j == plen) { return i; }
+  }
+  return -1;
+}
+static int __maia_str_lastIndexOf(const char* s, const char* sub, int pos, int has_pos) {
+  if (!s || !sub) { return -1; }
+  int slen = 0;
+  while (s[slen]) { slen++; }
+  int plen = 0;
+  while (sub[plen]) { plen++; }
+  int max_i = slen - plen;
+  if (max_i < 0) { return -1; }
+  int start = has_pos ? pos : max_i;
+  if (start > max_i) { start = max_i; }
+  if (start < 0) { start = 0; }
+  if (plen == 0) { return has_pos ? (pos < 0 ? 0 : (pos > slen ? slen : pos)) : slen; }
+  int i = 0;
+  for (i = start; i >= 0; i--) {
+    int j = 0;
+    while (j < plen && s[i + j] == sub[j]) { j++; }
+    if (j == plen) { return i; }
+  }
+  return -1;
+}
+static int __maia_dyn_includes(void* target, long item) {
+  if (!target || ((unsigned long)target) < 1024) { return 0; }
+  int tag = *((const int*)target);
+  if (tag == 2 || tag == 4) {
+    __maia_runtime_value* arr = (__maia_runtime_value*)target;
+    int i = 0;
+    for (i = 0; i < arr->a; i++) {
+      long el = arr->items[i];
+      if (el == item) { return 1; }
+      if (el && item && ((unsigned long)el) >= 1024 && ((unsigned long)item) >= 1024) {
+        int t1 = *((const int*)el);
+        int t2 = *((const int*)item);
+        if ((t1 < 1 || t1 > 16) && (t2 < 1 || t2 > 16) && strcmp((const char*)el, (const char*)item) == 0) { return 1; }
+      }
+    }
+    return 0;
+  }
+  const char* s = (const char*)target;
+  const char* sub = (const char*)item;
+  if (!sub) { return 0; }
+  if (!sub[0]) { return 1; }
+  int i = 0;
+  for (i = 0; s[i]; i++) {
+    int j = 0;
+    while (sub[j] && s[i + j] == sub[j]) { j++; }
+    if (!sub[j]) { return 1; }
+  }
+  return 0;
+}
+static void* __maia_array_concat(void* a, void* b) {
+  __maia_runtime_value* va = (__maia_runtime_value*)a;
+  __maia_runtime_value* vb = (__maia_runtime_value*)b;
+  int la = (va && (va->tag == 2 || va->tag == 4)) ? va->a : 0;
+  int lb = (vb && (vb->tag == 2 || vb->tag == 4)) ? vb->a : (b ? 1 : 0);
+  void* out = __maia_runtime_alloc_value(2, la + lb, 0, 0);
+  int i = 0;
+  for (i = 0; i < la; i++) { __maia_runtime_value_set_index(out, i, va->items[i]); }
+  if (vb && (vb->tag == 2 || vb->tag == 4)) {
+    for (i = 0; i < lb; i++) { __maia_runtime_value_set_index(out, la + i, vb->items[i]); }
+  } else if (b) {
+    __maia_runtime_value_set_index(out, la, (long)b);
+  }
+  return out;
+}
+static void* __maia_array_splice(void* arr_ptr, int start, int has_count, int del_count) {
+  __maia_runtime_value* arr = (__maia_runtime_value*)arr_ptr;
+  if (!arr || (arr->tag != 2 && arr->tag != 4)) { return __maia_runtime_alloc_value(2, 0, 0, 0); }
+  int len = arr->a;
+  if (start < 0) { start = len + start; if (start < 0) { start = 0; } }
+  if (start > len) { start = len; }
+  int count = has_count ? del_count : (len - start);
+  if (count < 0) { count = 0; }
+  if (start + count > len) { count = len - start; }
+  void* removed = __maia_runtime_alloc_value(2, count, 0, 0);
+  int i = 0;
+  for (i = 0; i < count; i++) { __maia_runtime_value_set_index(removed, i, arr->items[start + i]); }
+  for (i = start + count; i < len; i++) { arr->items[i - count] = arr->items[i]; }
+  arr->a = len - count;
+  return removed;
+}
+static const char* __maia_typeof(const void* v) {
+  if (!v) { return "undefined"; }
+  if (((unsigned long)v) < 1024) { return "number"; }
+  int tag = *((const int*)v);
+  if (tag == 5 || (tag >= 1000 && tag <= 2000)) { return "function"; }
+  if ((tag >= 1 && tag <= 8) || tag == 0x01000001 || tag == 0x01000002) { return "object"; }
+  return "string";
+}
+static int __maia_js_strict_eq(long a, long b) {
+  if (a == b) { return 1; }
+  if (((unsigned long)a) >= 1024 && ((unsigned long)b) >= 1024) {
+    int ta = *((const int*)(unsigned long)a);
+    int tb = *((const int*)(unsigned long)b);
+    int a_is_obj = (ta >= 1 && ta <= 8) || ta == 0x01000001 || ta == 0x01000002 || (ta >= 1000 && ta <= 2000);
+    int b_is_obj = (tb >= 1 && tb <= 8) || tb == 0x01000001 || tb == 0x01000002 || (tb >= 1000 && tb <= 2000);
+    if (!a_is_obj && !b_is_obj) {
+      return strcmp((const char*)(unsigned long)a, (const char*)(unsigned long)b) == 0 ? 1 : 0;
+    }
+  }
+  return 0;
+}
 static void* __maia_runtime_arguments_slice(int argc, int start) {
   int length = argc - start;
   if (length < 0) { length = 0; }
   return __maia_runtime_alloc_value(2, length, 0, 0);
 }
+static void __maia_obj_set_overflow(__maia_runtime_value* v, const char* key, long property_value) {
+  int i = 0;
+  for (i = 0; i < v->b; i++) {
+    const char* ek = (const char*)v->items[i * 2];
+    if (ek && strcmp(ek, key) == 0) { v->items[i * 2 + 1] = property_value; return; }
+  }
+  int needed = (v->b + 1) * 2;
+  if (needed > v->capacity) {
+    int next_cap = v->capacity > 0 ? v->capacity * 2 : 16;
+    while (next_cap < needed) { next_cap *= 2; }
+    long* next_items = (long*)__malloc((unsigned long)(sizeof(long) * next_cap));
+    for (i = 0; i < v->b * 2; i++) { next_items[i] = v->items[i]; }
+    v->items = next_items;
+    v->capacity = next_cap;
+  }
+  v->items[v->b * 2] = (long)key;
+  v->items[v->b * 2 + 1] = property_value;
+  v->b += 1;
+  v->a += 1;
+}
 static long __maia_runtime_value_get_property(void* value, void* key) {
   __maia_runtime_value* v = (__maia_runtime_value*)value;
   const char* property_key = (const char*)key;
+  if (v && property_key && (v->tag == 0x01000001 || v->tag == 0x01000002) && strcmp(property_key, "size") == 0) { return (long)v->a; }
   if (!v || !property_key || v->tag != 1) { return 0; }
   if (v->k1 && strcmp(v->k1, property_key) == 0) { return v->v1; }
   if (v->k2 && strcmp(v->k2, property_key) == 0) { return v->v2; }
@@ -111,11 +386,34 @@ static long __maia_runtime_value_get_property(void* value, void* key) {
   if (v->k6 && strcmp(v->k6, property_key) == 0) { return v->v6; }
   if (v->k7 && strcmp(v->k7, property_key) == 0) { return v->v7; }
   if (v->k8 && strcmp(v->k8, property_key) == 0) { return v->v8; }
+  for (int i = 0; i < v->b; i++) { const char* ek = (const char*)v->items[i * 2]; if (ek && strcmp(ek, property_key) == 0) { return v->items[i * 2 + 1]; } }
+  return 0;
+}
+static int __maia_runtime_value_has_property(void* value, void* key) {
+  __maia_runtime_value* v = (__maia_runtime_value*)value;
+  const char* property_key = (const char*)key;
+  if (!v || !property_key || v->tag != 1) { return 0; }
+  if (v->k1 && strcmp(v->k1, property_key) == 0) { return 1; }
+  if (v->k2 && strcmp(v->k2, property_key) == 0) { return 1; }
+  if (v->k3 && strcmp(v->k3, property_key) == 0) { return 1; }
+  if (v->k4 && strcmp(v->k4, property_key) == 0) { return 1; }
+  if (v->k5 && strcmp(v->k5, property_key) == 0) { return 1; }
+  if (v->k6 && strcmp(v->k6, property_key) == 0) { return 1; }
+  if (v->k7 && strcmp(v->k7, property_key) == 0) { return 1; }
+  if (v->k8 && strcmp(v->k8, property_key) == 0) { return 1; }
+  for (int i = 0; i < v->b; i++) { const char* ek = (const char*)v->items[i * 2]; if (ek && strcmp(ek, property_key) == 0) { return 1; } }
   return 0;
 }
 static int __maia_runtime_value_set_property(void* value, const char* key, long property_value) {
   __maia_runtime_value* v = (__maia_runtime_value*)value;
-  if (!v || !key || v->tag != 1) { return 0; }
+  if (!v || !key) { return 0; }
+  if (v->tag == 2 && strcmp(key, "length") == 0) {
+    int new_len = (int)property_value;
+    if (new_len < 0) { new_len = 0; }
+    if (new_len <= v->a) { v->a = new_len; }
+    return 0;
+  }
+  if (v->tag != 1) { return 0; }
   if (v->k1 && strcmp(v->k1, key) == 0) { v->v1 = property_value; return 0; }
   if (v->k2 && strcmp(v->k2, key) == 0) { v->v2 = property_value; return 0; }
   if (v->k3 && strcmp(v->k3, key) == 0) { v->v3 = property_value; return 0; }
@@ -132,6 +430,7 @@ static int __maia_runtime_value_set_property(void* value, const char* key, long 
   if (!v->k6) { v->k6 = (char*)key; v->v6 = property_value; v->a += 1; return 0; }
   if (!v->k7) { v->k7 = (char*)key; v->v7 = property_value; v->a += 1; return 0; }
   if (!v->k8) { v->k8 = (char*)key; v->v8 = property_value; v->a += 1; return 0; }
+  __maia_obj_set_overflow(v, key, property_value);
   return 0;
 }
 static int __Reflect(void* target, const char* key, long value) {
@@ -179,11 +478,6 @@ static void* __Symbol(const char* description) {
 }
 
 extern "C" int snprintf(char* buffer, unsigned long size, const char* format, ...);
-static char* __maia_console_next_buffer(void) {
-  char* buffer = new char[256];
-  buffer[0] = '\0';
-  return buffer;
-}
 static const char* __maia_console_to_cstr_string(const void* value) {
   const char* text = (const char*)value;
   const char* safe_text = text;
@@ -196,14 +490,33 @@ static const char* __maia_console_to_cstr_bool(int value) {
   return safe_text;
 }
 static const char* __maia_console_to_cstr_number(double value) {
-  char* buffer = __maia_console_next_buffer();
+  if (value >= 0.0 && value < 2147483647.0) {
+    int iv = (int)value;
+    if ((double)iv == value) {
+      int len = 1;
+      int t = iv;
+      while (t >= 10) { t /= 10; len += 1; }
+      char* buf = new char[len + 1];
+      buf[len] = '\0';
+      int pos = len - 1;
+      if (iv == 0) { buf[0] = '0'; }
+      else { while (iv > 0) { buf[pos] = (char)('0' + (iv % 10)); iv /= 10; pos -= 1; } }
+      return buf;
+    }
+  }
+  char* buffer = new char[256];
+  buffer[0] = '\0';
   snprintf(buffer, 256, "%.17g", value);
   return buffer;
 }
 static const char* __maia_console_to_cstr_ptr(const void* value) {
-  const char* safe_text = "[ptr]";
-  if (!value) { safe_text = "null"; }
-  return safe_text;
+  if (!value) { return "null"; }
+  if (((unsigned long)value) < 1024) {
+    return __maia_console_to_cstr_number((double)(long)value);
+  }
+  int tag = *((const int*)value);
+  if ((tag >= 1 && tag <= 16) || tag == 0x01000001 || tag == 0x01000002) { return "[ptr]"; }
+  return (const char*)value;
 }
 static const char* __maia_console_concat2(const void* left, const void* right) {
   const char* left_text = (const char*)left;
@@ -212,14 +525,20 @@ static const char* __maia_console_concat2(const void* left, const void* right) {
   const char* safe_right_text = right_text;
   if (!safe_left_text) { safe_left_text = ""; }
   if (!safe_right_text) { safe_right_text = ""; }
-  char* buffer = __maia_console_next_buffer();
+  int left_len = 0;
+  while (safe_left_text[left_len]) { left_len += 1; }
+  int right_len = 0;
+  while (safe_right_text[right_len]) { right_len += 1; }
+  char* buffer = new char[left_len + right_len + 1];
   int write_index = 0;
-  while (safe_left_text[write_index] && write_index < 255) {
-    buffer[write_index] = safe_left_text[write_index];
+  int left_index = 0;
+  while (left_index < left_len) {
+    buffer[write_index] = safe_left_text[left_index];
     write_index += 1;
+    left_index += 1;
   }
   int right_index = 0;
-  while (safe_right_text[right_index] && write_index < 255) {
+  while (right_index < right_len) {
     buffer[write_index] = safe_right_text[right_index];
     write_index += 1;
     right_index += 1;
@@ -282,7 +601,7 @@ void* __maia_arr_builder_end(void* builder) {
   for (int i = 0; i < b->a; i++) {
     __maia_runtime_value_set_index((void*)arr, i, __maia_runtime_value_get_index(builder, i));
   }
-  if (b->items) { free((void*)b->items); }
+  if (b->items) { __free((void*)b->items); }
   delete b;
   return (void*)arr;
 }

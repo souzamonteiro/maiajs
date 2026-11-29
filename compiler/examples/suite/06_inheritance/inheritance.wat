@@ -23,10 +23,10 @@
   (global $__frame_ptr (mut i32) (i32.const 0))
 
   ;; global __stack_ptr
-  (global $__stack_ptr (mut i32) (i32.const 1024))
+  (global $__stack_ptr (mut i32) (i32.const 1056))
 
-  (data (i32.const 16) "PASS rect_area\0a\00")
-  (data (i32.const 32) "ALL PASS\0a\00")
+  (data (i32.const 1024) "PASS rect_area\0a\00")
+  (data (i32.const 1040) "ALL PASS\0a\00")
 
   (elem (table $fn_table) (i32.const 0) func $Shape_init $Shape_destroy $Rectangle_init__dd $Rectangle_destroy $Rectangle_area $Circle_init__d $Circle_destroy $Circle_area $main)
 
@@ -429,7 +429,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 16
+      i32.const 1024
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -441,7 +441,7 @@
       call $imp_printf
       drop
     end
-    i32.const 32
+    i32.const 1040
     f64.convert_i32_s
     f64.const 0
     f64.const 0

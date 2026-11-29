@@ -23,15 +23,15 @@
   (global $__frame_ptr (mut i32) (i32.const 0))
 
   ;; global __stack_ptr
-  (global $__stack_ptr (mut i32) (i32.const 1024))
+  (global $__stack_ptr (mut i32) (i32.const 1136))
 
-  (data (i32.const 16) "PASS arr_access\0a\00")
-  (data (i32.const 36) "PASS arr_sum\0a\00")
-  (data (i32.const 52) "PASS ptr_arith\0a\00")
-  (data (i32.const 68) "PASS mat_2d\0a\00")
-  (data (i32.const 84) "PASS fill_sq\0a\00")
-  (data (i32.const 100) "PASS ptr_deref\0a\00")
-  (data (i32.const 116) "ALL PASS\0a\00")
+  (data (i32.const 1024) "PASS arr_access\0a\00")
+  (data (i32.const 1044) "PASS arr_sum\0a\00")
+  (data (i32.const 1060) "PASS ptr_arith\0a\00")
+  (data (i32.const 1076) "PASS mat_2d\0a\00")
+  (data (i32.const 1092) "PASS fill_sq\0a\00")
+  (data (i32.const 1108) "PASS ptr_deref\0a\00")
+  (data (i32.const 1124) "ALL PASS\0a\00")
 
   (elem (table $fn_table) (i32.const 0) func $array_sum__pvi $main)
 
@@ -327,7 +327,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 16
+      i32.const 1024
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -349,7 +349,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 36
+      i32.const 1044
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -390,7 +390,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 52
+      i32.const 1060
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -441,7 +441,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 68
+      i32.const 1076
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -543,7 +543,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 84
+      i32.const 1092
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -565,7 +565,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 100
+      i32.const 1108
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -577,7 +577,7 @@
       call $imp_printf
       drop
     end
-    i32.const 116
+    i32.const 1124
     f64.convert_i32_s
     f64.const 0
     f64.const 0

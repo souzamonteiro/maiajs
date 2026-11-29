@@ -3,23 +3,38 @@
 let _acDeps = null;
 function _ac() { return _acDeps; }
 
+const TOP_LEVEL_STATEMENTS_CACHE = new Map();
+
 function extractTopLevelStatementNodes(tree) {
   if (!tree || tree.kind !== 'nonterminal') {
     return [];
   }
+  if (TOP_LEVEL_STATEMENTS_CACHE.has(tree)) {
+    return TOP_LEVEL_STATEMENTS_CACHE.get(tree);
+  }
 
   const statements = [];
-  for (const child of (tree.children || [])) {
+  const children = tree.children || [];
+  for (let i = 0; i < children.length; i += 1) {
+    const child = children[i];
     if (!child || child.kind !== 'nonterminal' || child.name !== 'sourceElement') {
       continue;
     }
-    const statementNode = (child.children || []).find(
-      (candidate) => candidate && candidate.kind === 'nonterminal' && candidate.name === 'statement'
-    );
+    const seChildren = child.children || [];
+    let statementNode = null;
+    for (let j = 0; j < seChildren.length; j += 1) {
+      const candidate = seChildren[j];
+      if (candidate && candidate.kind === 'nonterminal' && candidate.name === 'statement') {
+        statementNode = candidate;
+        break;
+      }
+    }
     if (statementNode) {
       statements.push(statementNode);
     }
   }
+  if (TOP_LEVEL_STATEMENTS_CACHE.size > 1024) TOP_LEVEL_STATEMENTS_CACHE.clear();
+  TOP_LEVEL_STATEMENTS_CACHE.set(tree, statements);
   return statements;
 }
 
@@ -49,12 +64,35 @@ function collectTopLevelFunctionDeclarations(tree) {
     .filter((v) => Boolean(v));
 }
 
+const DIRECT_FUNCTION_EXPRESSION_NAMES = new Set(['functionExpression']);
+const DIRECT_ARROW_FUNCTION_NAMES = new Set(['arrowFunction', 'asyncArrowFunction']);
+const CALLABLE_WRAPPER_NAMES = new Set([
+  'assignmentExpression',
+  'conditionalExpression',
+  'logicalORExpression',
+  'logicalANDExpression',
+  'bitwiseORExpression',
+  'bitwiseXORExpression',
+  'bitwiseANDExpression',
+  'equalityExpression',
+  'relationalExpression',
+  'shiftExpression',
+  'additiveExpression',
+  'multiplicativeExpression',
+  'exponentiationExpression',
+  'unaryExpression',
+  'postfixExpression',
+  'leftHandSideExpression',
+  'newExpression',
+  'memberExpression'
+]);
+
 function extractDirectFunctionExpressionInitializer(exprNode) {
-  return extractDirectCallableInitializer(exprNode, new Set(['functionExpression']));
+  return extractDirectCallableInitializer(exprNode, DIRECT_FUNCTION_EXPRESSION_NAMES);
 }
 
 function extractDirectArrowFunctionInitializer(exprNode) {
-  return extractDirectCallableInitializer(exprNode, new Set(['arrowFunction', 'asyncArrowFunction']));
+  return extractDirectCallableInitializer(exprNode, DIRECT_ARROW_FUNCTION_NAMES);
 }
 
 function extractDirectCallableInitializer(exprNode, callableNames) {
@@ -62,34 +100,13 @@ function extractDirectCallableInitializer(exprNode, callableNames) {
     return null;
   }
 
-  const wrapperNames = new Set([
-    'assignmentExpression',
-    'conditionalExpression',
-    'logicalORExpression',
-    'logicalANDExpression',
-    'bitwiseORExpression',
-    'bitwiseXORExpression',
-    'bitwiseANDExpression',
-    'equalityExpression',
-    'relationalExpression',
-    'shiftExpression',
-    'additiveExpression',
-    'multiplicativeExpression',
-    'exponentiationExpression',
-    'unaryExpression',
-    'postfixExpression',
-    'leftHandSideExpression',
-    'newExpression',
-    'memberExpression'
-  ]);
-
   let current = exprNode;
   while (current && current.kind === 'nonterminal') {
     if (callableNames.has(current.name)) {
       return current;
     }
 
-    if (!wrapperNames.has(current.name)) {
+    if (!CALLABLE_WRAPPER_NAMES.has(current.name)) {
       return null;
     }
 

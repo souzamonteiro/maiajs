@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-11-02T20:59:27.045Z",
-  "input": "/var/folders/6p/871hys095mq5mm7078sqplx40000gn/T/tmp.XMTWiZqOnD/memory.port.c",
-  "outDir": "/Volumes/External_SSD/Documentos/Projects/maiajs/compiler/examples/suite/07_memory/dist_js",
+  "generatedAt": "2026-11-29T04:02:49.767Z",
+  "input": "/tmp/tmp.xY3Gj30VRK/memory.port.c",
+  "outDir": "/home/roberto/projects/maiajs/compiler/examples/suite/07_memory/dist_js",
   "appName": "memory.port",
   "artifacts": {
     "wasm": "memory.port.wasm",
@@ -16,7 +16,7 @@
   "copiedLibraries": [],
   "runtimeProvidedHeaders": [],
   "missingLibraries": [],
-  "sourceBytes": 20342,
+  "sourceBytes": 34141,
   "asyncRuntime": {
     "resumeBridges": []
   }

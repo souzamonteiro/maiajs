@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-11-02T20:59:36.780Z",
-  "input": "/var/folders/6p/871hys095mq5mm7078sqplx40000gn/T/tmp.VvG7dgrK6L/arrays_pointers.port.c",
-  "outDir": "/Volumes/External_SSD/Documentos/Projects/maiajs/compiler/examples/suite/08_arrays_pointers/dist_js",
+  "generatedAt": "2026-11-29T04:02:52.392Z",
+  "input": "/tmp/tmp.PHffIn8359/arrays_pointers.port.c",
+  "outDir": "/home/roberto/projects/maiajs/compiler/examples/suite/08_arrays_pointers/dist_js",
   "appName": "arrays_pointers.port",
   "artifacts": {
     "wasm": "arrays_pointers.port.wasm",
@@ -16,7 +16,7 @@
   "copiedLibraries": [],
   "runtimeProvidedHeaders": [],
   "missingLibraries": [],
-  "sourceBytes": 23174,
+  "sourceBytes": 36988,
   "asyncRuntime": {
     "resumeBridges": []
   }

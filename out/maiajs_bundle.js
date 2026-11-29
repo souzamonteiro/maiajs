@@ -13905,7 +13905,40 @@ class HostRegistry {
  */
 
 const TREE_NAV_CACHE = new Map();
+let LAST_PROGRAM_ROOT = null;
+let LAST_PROGRAM_INDEX = null;
 const FIRST_NONTERMINAL_CACHE = new Map();
+const FLATTEN_TEXT_CACHE = new Map();
+const FLATTEN_TEXT_4096_CACHE = new Map();
+
+function isAsciiIdentifierText(text) {
+  if (!text) return false;
+  const s = String(text);
+  const len = s.length;
+  if (len === 0) return false;
+  const c0 = s.charCodeAt(0);
+  if (!((c0 >= 65 && c0 <= 90) || (c0 >= 97 && c0 <= 122) || c0 === 95 || c0 === 36)) {
+    return false;
+  }
+  for (let i = 1; i < len; i += 1) {
+    const c = s.charCodeAt(i);
+    if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95 || c === 36)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isAsciiIdentifierToken(token) {
+  if (!token) {
+    return false;
+  }
+  const s = String(token);
+  if (s.slice(0, 6) !== 'TOKEN_') {
+    return false;
+  }
+  return isAsciiIdentifierText(s.slice(6));
+}
 
 function __ast_utils__walk(node, visit) {
   if (!node || typeof node !== 'object') {
@@ -13914,32 +13947,60 @@ function __ast_utils__walk(node, visit) {
 
   visit(node);
 
-  if (Array.isArray(node.children)) {
-    for (const child of node.children) {
-      __ast_utils__walk(child, visit);
+  const children = node.children;
+  if (Array.isArray(children)) {
+    for (let i = 0; i < children.length; i += 1) {
+      __ast_utils__walk(children[i], visit);
+    }
+  }
+}
+
+function collectNodeTextParts(node, parts, state, limit) {
+  if (!node || typeof node !== 'object' || state.len >= limit) {
+    return;
+  }
+  if (node.kind === 'terminal' && node.value != null) {
+    const s = String(node.value);
+    parts.push(s);
+    state.len += s.length;
+    return;
+  }
+  const children = node.children;
+  if (Array.isArray(children)) {
+    for (let i = 0; i < children.length; i += 1) {
+      collectNodeTextParts(children[i], parts, state, limit);
+      if (state.len >= limit) {
+        return;
+      }
     }
   }
 }
 
 function __ast_utils__flattenNodeText(node, maxLen = 160) {
   const effectiveMaxLen = maxLen > 0 ? maxLen : 160;
-  const parts = [];
-  __ast_utils__walk(node, (candidate) => {
-    if (!candidate || candidate.kind !== 'terminal' || candidate.value == null) {
-      return;
-    }
-    parts.push(String(candidate.value));
-  });
-  const text = parts.join('').replace(/\s+/g, ' ').trim();
-  if (text.length <= effectiveMaxLen) {
-    return text;
+  const cache = effectiveMaxLen === 160 ? FLATTEN_TEXT_CACHE : (effectiveMaxLen === 4096 ? FLATTEN_TEXT_4096_CACHE : null);
+  if (cache && node && typeof node === 'object' && cache.has(node)) {
+    return cache.get(node);
   }
-  return `${text.slice(0, effectiveMaxLen - 3)}...`;
+  const parts = [];
+  const state = { len: 0 };
+  collectNodeTextParts(node, parts, state, effectiveMaxLen * 4);
+  const text = parts.join('').replace(/\s+/g, ' ').trim();
+  const result = text.length <= effectiveMaxLen ? text : `${text.slice(0, effectiveMaxLen - 3)}...`;
+  if (cache && node && typeof node === 'object') {
+    if (cache.size > 65536) cache.clear();
+    cache.set(node, result);
+  }
+  return result;
 }
 
 function __ast_utils__getTreeNavigationIndex(root) {
   if (!root || typeof root !== 'object') {
     return null;
+  }
+
+  if (root === LAST_PROGRAM_ROOT && LAST_PROGRAM_INDEX) {
+    return LAST_PROGRAM_INDEX;
   }
 
   const cached = TREE_NAV_CACHE.get(root);
@@ -13960,9 +14021,10 @@ function __ast_utils__getTreeNavigationIndex(root) {
     parentByNode.set(node, parent);
     enterByNode.set(node, clock++);
 
-    if (Array.isArray(node.children)) {
-      for (const child of node.children) {
-        indexNode(child, node);
+    const children = node.children;
+    if (Array.isArray(children)) {
+      for (let i = 0; i < children.length; i += 1) {
+        indexNode(children[i], node);
       }
     }
 
@@ -13972,34 +14034,42 @@ function __ast_utils__getTreeNavigationIndex(root) {
   indexNode(root, null);
 
   const index = { parentByNode, enterByNode, exitByNode };
-  if (TREE_NAV_CACHE.size > 2048) TREE_NAV_CACHE.delete(TREE_NAV_CACHE.keys().next().value);
+  if (root.kind === 'nonterminal' && root.name === 'program') {
+    LAST_PROGRAM_ROOT = root;
+    LAST_PROGRAM_INDEX = index;
+    return index;
+  }
+  if (TREE_NAV_CACHE.size > 4096) TREE_NAV_CACHE.clear();
   TREE_NAV_CACHE.set(root, index);
   return index;
 }
 
 function __ast_utils__findFirstIdentifierValue(node) {
-  let found = null;
-
-  __ast_utils__walk(node, (candidate) => {
-    if (found !== null) {
-      return;
+  if (!node || typeof node !== 'object') {
+    return null;
+  }
+  if (node.kind === 'terminal') {
+    if (node.token === 'Identifier' || node.token === 'IdentifierName') {
+      return String(node.value || '').trim();
     }
-    if (candidate.kind !== 'terminal') {
-      return;
-    }
-    if (candidate.token === 'Identifier' || candidate.token === 'IdentifierName') {
-      found = String(candidate.value || '').trim();
-      return;
-    }
-    const tokenValue = String(candidate.value || '').trim();
+    const tokenValue = String(node.value || '').trim();
     if (tokenValue
-      && new RegExp('^[A-Za-z_$][A-Za-z0-9_$]*$').test(tokenValue)
-      && new RegExp('^TOKEN_[A-Za-z_$][A-Za-z0-9_$]*$').test(String(candidate.token || ''))) {
-      found = tokenValue;
+      && isAsciiIdentifierText(tokenValue)
+      && isAsciiIdentifierToken(String(node.token || ''))) {
+      return tokenValue;
     }
-  });
-
-  return found;
+    return null;
+  }
+  const children = node.children;
+  if (Array.isArray(children)) {
+    for (let i = 0; i < children.length; i += 1) {
+      const found = __ast_utils__findFirstIdentifierValue(children[i]);
+      if (found !== null) {
+        return found;
+      }
+    }
+  }
+  return null;
 }
 
 function __ast_utils__findNodePath(root, target) {
@@ -14071,51 +14141,51 @@ function __ast_utils__findFirstTerminalByToken(node, tokenName = '') {
   if (node.kind === 'terminal' && String(node.token || '') === targetToken) {
     return node;
   }
-  for (const child of (node.children || [])) {
-    const found = __ast_utils__findFirstTerminalByToken(child, targetToken);
-    if (found) {
-      return found;
+  const children = node.children;
+  if (Array.isArray(children)) {
+    for (let i = 0; i < children.length; i += 1) {
+      const found = __ast_utils__findFirstTerminalByToken(children[i], targetToken);
+      if (found) {
+        return found;
+      }
     }
   }
   return null;
 }
 
 function __ast_utils__hasNonterminal(node, nonterminalName = '') {
-  if (!node || typeof node !== 'object') {
-    return false;
-  }
-  const targetName = String(nonterminalName || '');
-  if (node.kind === 'nonterminal' && String(node.name || '') === targetName) {
-    return true;
-  }
-  return (node.children || []).some((child) => __ast_utils__hasNonterminal(child, targetName));
+  return Boolean(__ast_utils__findFirstNonterminal(node, nonterminalName));
 }
 
 function __ast_utils__findFirstNonterminal(node, nonterminalName = '') {
-  if (!node || typeof node !== 'object') {
+  if (!node || typeof node !== 'object' || node.kind !== 'nonterminal') {
     return null;
   }
   const targetName = String(nonterminalName || '');
-  let cachedByName = FIRST_NONTERMINAL_CACHE.get(node);
-  if (cachedByName && cachedByName.has(targetName)) {
-    return cachedByName.get(targetName);
-  }
-  if (node.kind === 'nonterminal' && String(node.name || '') === targetName) {
-    return node;
+  let cachedByNode = FIRST_NONTERMINAL_CACHE.get(targetName);
+  if (cachedByNode && cachedByNode.has(node)) {
+    return cachedByNode.get(node);
   }
   let found = null;
-  for (const child of (node.children || [])) {
-    found = __ast_utils__findFirstNonterminal(child, targetName);
-    if (found) {
-      break;
+  if (String(node.name || '') === targetName) {
+    found = node;
+  } else {
+    const children = node.children;
+    if (Array.isArray(children)) {
+      for (let i = 0; i < children.length; i += 1) {
+        found = __ast_utils__findFirstNonterminal(children[i], targetName);
+        if (found) {
+          break;
+        }
+      }
     }
   }
-  if (!cachedByName) {
-    cachedByName = new Map();
-    if (FIRST_NONTERMINAL_CACHE.size > 65536) FIRST_NONTERMINAL_CACHE.clear();
-    FIRST_NONTERMINAL_CACHE.set(node, cachedByName);
+  if (!cachedByNode) {
+    cachedByNode = new Map();
+    FIRST_NONTERMINAL_CACHE.set(targetName, cachedByNode);
   }
-  cachedByName.set(nonterminalName, found || null);
+  if (cachedByNode.size > 65536) cachedByNode.clear();
+  cachedByNode.set(node, found || null);
   return found;
 }
 
@@ -14165,8 +14235,9 @@ function __closures__walkAst(node, visitor) {
   if (!node) {
     return;
   }
-  const shouldDescend = visitor(node);
-  if (shouldDescend === false) {
+  let shouldDescend = true;
+  shouldDescend = visitor(node);
+  if (!shouldDescend) {
     return;
   }
   const children = node.children || [];
@@ -15691,10 +15762,14 @@ function emitIteratorRuntimeHelpersCpp(options = {}) {
     '}',
     'static int __maia_iter_result_done(void* res_ptr) {',
     '  if (!res_ptr) { return 1; }',
+    '  __maia_runtime_value* r = (__maia_runtime_value*)res_ptr;',
+    '  if (r->tag == 6) { return (int)r->v2; }',
     '  return (int)__maia_runtime_value_get_property(res_ptr, (void*)"done");',
     '}',
     'static long __maia_iter_result_value(void* res_ptr) {',
     '  if (!res_ptr) { return 0; }',
+    '  __maia_runtime_value* r = (__maia_runtime_value*)res_ptr;',
+    '  if (r->tag == 6) { return r->v1; }',
     '  return __maia_runtime_value_get_property(res_ptr, (void*)"value");',
     '}',
     'static void* __maia_iter_make_generator(int gen_id, void* frame) {',
@@ -15749,25 +15824,25 @@ function emitIteratorRuntimeHelpersCpp(options = {}) {
     '  }',
     '  if (it->tag == 6) {',
     '    __maia_runtime_value* arr = (__maia_runtime_value*)it->closure_env;',
-    '    if (!arr) { return __maia_iter_make_result(0, 1); }',
+    '    if (!arr) { it->v1 = 0; it->v2 = 1; return (void*)it; }',
     '    if (arr->tag == 0x01000001 || arr->tag == 0x01000002) {',
     '      struct __maia_iter_coll_view { int kind; int size; int capacity; long* keys; long* vals; };',
     '      __maia_iter_coll_view* cv = (__maia_iter_coll_view*)it->closure_env;',
-    '      if (!cv || it->a >= cv->size) { return __maia_iter_make_result(0, 1); }',
+    '      if (!cv || it->a >= cv->size) { it->v1 = 0; it->v2 = 1; return (void*)it; }',
     '      int idx = it->a;',
     '      it->a = idx + 1;',
     '      if (cv->kind == 0x01000001) {',
-    '        return __maia_iter_make_result(cv->keys ? cv->keys[idx] : 0, 0);',
+    '        it->v1 = cv->keys ? cv->keys[idx] : 0; it->v2 = 0; return (void*)it;',
     '      }',
     '      void* pair = __maia_runtime_alloc_value(2, 2, 0, 0);',
     '      __maia_runtime_value_set_index(pair, 0, cv->keys ? cv->keys[idx] : 0);',
     '      __maia_runtime_value_set_index(pair, 1, cv->vals ? cv->vals[idx] : 0);',
-    '      return __maia_iter_make_result((long)pair, 0);',
+    '      it->v1 = (long)pair; it->v2 = 0; return (void*)it;',
     '    }',
-    '    if (it->a >= arr->a) { return __maia_iter_make_result(0, 1); }',
+    '    if (it->a >= arr->a) { it->v1 = 0; it->v2 = 1; return (void*)it; }',
     '    long elem = arr->items ? arr->items[it->a] : 0;',
     '    it->a = it->a + 1;',
-    '    return __maia_iter_make_result(elem, 0);',
+    '    it->v1 = elem; it->v2 = 0; return (void*)it;',
     '  }',
     '  long next_fn = __maia_runtime_value_get_property(iter_ptr, (void*)"next");',
     '  if (next_fn) {',
@@ -16032,23 +16107,60 @@ function emitCollectionsRuntimeHelpersCpp(options = {}) {
     '  int capacity;',
     '  long* keys;',
     '  long* vals;',
+    '  int hash_cap;',
+    '  int* hash_buckets;',
     '};',
+    'static unsigned int __maia_coll_hash(long a) {',
+    '  if ((unsigned long)a > 4096ul) {',
+    '    int ta = *((const int*)a);',
+    '    if (!((ta >= 1 && ta <= 16) || ta == 0x01000001 || ta == 0x01000002)) {',
+    '      const unsigned char* s = (const unsigned char*)a;',
+    '      unsigned int h = 2166136261u;',
+    '      for (int hi = 0; s[hi]; hi += 1) { h ^= (unsigned int)s[hi]; h *= 16777619u; }',
+    '      return h;',
+    '    }',
+    '  }',
+    '  unsigned int h = (unsigned int)a;',
+    '  return h * 2654435761u;',
+    '}',
+    'static void __maia_coll_rehash(__maia_collection* c, int new_hcap) {',
+    '  if (!c || new_hcap <= 0) { return; }',
+    '  int* nb = (int*)__malloc((unsigned long)(new_hcap * 4));',
+    '  for (int i = 0; i < new_hcap; i += 1) { nb[i] = 0; }',
+    '  int mask = new_hcap - 1;',
+    '  for (int i = 0; i < c->size; i += 1) {',
+    '    unsigned int idx = __maia_coll_hash(c->keys[i]) & (unsigned int)mask;',
+    '    while (nb[idx] != 0) { idx = (idx + 1u) & (unsigned int)mask; }',
+    '    nb[idx] = i + 1;',
+    '  }',
+    '  if (c->hash_buckets) { __free((void*)c->hash_buckets); }',
+    '  c->hash_buckets = nb;',
+    '  c->hash_cap = new_hcap;',
+    '}',
     'static void __maia_coll_ensure(__maia_collection* c, int needed) {',
-    '  if (!c || needed <= c->capacity) { return; }',
-    '  int new_cap = c->capacity > 0 ? c->capacity * 2 : 16;',
-    '  while (new_cap < needed) { new_cap *= 2; }',
-    '  long* nk = (long*)__malloc((unsigned long)(new_cap * 8));',
-    '  long* nv = (long*)__malloc((unsigned long)(new_cap * 8));',
-    '  for (int i = 0; i < c->size; i += 1) { nk[i] = c->keys[i]; nv[i] = c->vals[i]; }',
-    '  if (c->keys) { __free((void*)c->keys); }',
-    '  if (c->vals) { __free((void*)c->vals); }',
-    '  c->keys = nk;',
-    '  c->vals = nv;',
-    '  c->capacity = new_cap;',
+    '  if (!c) { return; }',
+    '  int is_map = (c->kind != 0x01000001);',
+    '  if (needed > c->capacity) {',
+    '    int new_cap = c->capacity > 0 ? c->capacity * 2 : 4;',
+    '    while (new_cap < needed) { new_cap *= 2; }',
+    '    long* nk = (long*)__malloc((unsigned long)(new_cap * 8));',
+    '    long* nv = is_map ? (long*)__malloc((unsigned long)(new_cap * 8)) : 0;',
+    '    for (int i = 0; i < c->size; i += 1) { nk[i] = c->keys[i]; if (is_map && c->vals) { nv[i] = c->vals[i]; } }',
+    '    if (c->keys) { __free((void*)c->keys); }',
+    '    if (c->vals) { __free((void*)c->vals); }',
+    '    c->keys = nk;',
+    '    c->vals = nv;',
+    '    c->capacity = new_cap;',
+    '  }',
+    '  if (!c->hash_buckets || needed * 2 > c->hash_cap) {',
+    '    int new_hcap = c->hash_cap > 0 ? c->hash_cap * 2 : 8;',
+    '    while (new_hcap < needed * 2) { new_hcap *= 2; }',
+    '    __maia_coll_rehash(c, new_hcap);',
+    '  }',
     '}',
     'static int __maia_coll_key_eq(long a, long b) {',
     '  if (a == b) { return 1; }',
-    '  if (a > 4096 && b > 4096) {',
+    '  if ((unsigned long)a > 4096ul && (unsigned long)b > 4096ul) {',
     '    int ta = *((const int*)a);',
     '    int tb = *((const int*)b);',
     '    if ((ta >= 1 && ta <= 16) || ta == 0x01000001 || ta == 0x01000002) { return 0; }',
@@ -16059,37 +16171,48 @@ function emitCollectionsRuntimeHelpersCpp(options = {}) {
     '  }',
     '  return 0;',
     '}',
+    'static int __maia_coll_find(__maia_collection* c, long key) {',
+    '  if (!c || c->size <= 0 || !c->hash_buckets || c->hash_cap <= 0) { return -1; }',
+    '  int mask = c->hash_cap - 1;',
+    '  unsigned int idx = __maia_coll_hash(key) & (unsigned int)mask;',
+    '  while (1) {',
+    '    int slot = c->hash_buckets[idx];',
+    '    if (slot == 0) { return -1; }',
+    '    if (slot > 0 && __maia_coll_key_eq(c->keys[slot - 1], key)) { return slot - 1; }',
+    '    idx = (idx + 1u) & (unsigned int)mask;',
+    '  }',
+    '}',
+    'static void __maia_coll_hash_insert(__maia_collection* c, long key, int entry_idx) {',
+    '  int mask = c->hash_cap - 1;',
+    '  unsigned int idx = __maia_coll_hash(key) & (unsigned int)mask;',
+    '  while (c->hash_buckets[idx] > 0) { idx = (idx + 1u) & (unsigned int)mask; }',
+    '  c->hash_buckets[idx] = entry_idx + 1;',
+    '}',
     'static void* __maia_set_add(void* raw, long val) {',
     '  __maia_collection* c = (__maia_collection*)raw;',
     '  if (!c) { return 0; }',
-    '  for (int i = 0; i < c->size; i += 1) {',
-    '    if (__maia_coll_key_eq(c->keys[i], val)) { return raw; }',
-    '  }',
+    '  if (__maia_coll_find(c, val) >= 0) { return raw; }',
     '  __maia_coll_ensure(c, c->size + 1);',
     '  c->keys[c->size] = val;',
-    '  c->vals[c->size] = 0;',
+    '  __maia_coll_hash_insert(c, val, c->size);',
     '  c->size += 1;',
     '  return raw;',
     '}',
     'static int __maia_set_has(void* raw, long val) {',
     '  __maia_collection* c = (__maia_collection*)raw;',
-    '  if (!c) { return 0; }',
-    '  for (int i = 0; i < c->size; i += 1) {',
-    '    if (__maia_coll_key_eq(c->keys[i], val)) { return 1; }',
-    '  }',
-    '  return 0;',
+    '  return __maia_coll_find(c, val) >= 0 ? 1 : 0;',
     '}',
     'static int __maia_set_delete(void* raw, long val) {',
     '  __maia_collection* c = (__maia_collection*)raw;',
-    '  if (!c) { return 0; }',
-    '  for (int i = 0; i < c->size; i += 1) {',
-    '    if (__maia_coll_key_eq(c->keys[i], val)) {',
-    '      for (int j = i + 1; j < c->size; j += 1) { c->keys[j - 1] = c->keys[j]; }',
-    '      c->size -= 1;',
-    '      return 1;',
-    '    }',
+    '  int i = __maia_coll_find(c, val);',
+    '  if (i < 0) { return 0; }',
+    '  for (int j = i + 1; j < c->size; j += 1) { c->keys[j - 1] = c->keys[j]; }',
+    '  c->size -= 1;',
+    '  if (c->hash_buckets) {',
+    '    if (c->size == 0) { for (int hi = 0; hi < c->hash_cap; hi += 1) { c->hash_buckets[hi] = 0; } }',
+    '    else { __maia_coll_rehash(c, c->hash_cap); }',
     '  }',
-    '  return 0;',
+    '  return 1;',
     '}',
     'static int __maia_set_size(void* raw) {',
     '  __maia_collection* c = (__maia_collection*)raw;',
@@ -16097,7 +16220,10 @@ function emitCollectionsRuntimeHelpersCpp(options = {}) {
     '}',
     'static int __maia_set_clear(void* raw) {',
     '  __maia_collection* c = (__maia_collection*)raw;',
-    '  if (c) { c->size = 0; }',
+    '  if (c) {',
+    '    c->size = 0;',
+    '    if (c->hash_buckets) { for (int i = 0; i < c->hash_cap; i += 1) { c->hash_buckets[i] = 0; } }',
+    '  }',
     '  return 0;',
     '}',
     'static void* __maia_set_new(void* init_arr) {',
@@ -16107,6 +16233,8 @@ function emitCollectionsRuntimeHelpersCpp(options = {}) {
     '  c->capacity = 0;',
     '  c->keys = 0;',
     '  c->vals = 0;',
+    '  c->hash_cap = 0;',
+    '  c->hash_buckets = 0;',
     '  if (init_arr) {',
     '    int len = __maia_runtime_value_length(init_arr);',
     '    for (int i = 0; i < len; i += 1) {',
@@ -16118,45 +16246,38 @@ function emitCollectionsRuntimeHelpersCpp(options = {}) {
     'static void* __maia_map_set(void* raw, long key, long val) {',
     '  __maia_collection* c = (__maia_collection*)raw;',
     '  if (!c) { return 0; }',
-    '  for (int i = 0; i < c->size; i += 1) {',
-    '    if (__maia_coll_key_eq(c->keys[i], key)) { c->vals[i] = val; return raw; }',
-    '  }',
+    '  int found = __maia_coll_find(c, key);',
+    '  if (found >= 0) { c->vals[found] = val; return raw; }',
     '  __maia_coll_ensure(c, c->size + 1);',
     '  c->keys[c->size] = key;',
     '  c->vals[c->size] = val;',
+    '  __maia_coll_hash_insert(c, key, c->size);',
     '  c->size += 1;',
     '  return raw;',
     '}',
     'static long __maia_map_get(void* raw, long key) {',
     '  __maia_collection* c = (__maia_collection*)raw;',
-    '  if (!c) { return 0; }',
-    '  for (int i = 0; i < c->size; i += 1) {',
-    '    if (__maia_coll_key_eq(c->keys[i], key)) { return c->vals[i]; }',
-    '  }',
-    '  return 0;',
+    '  int found = __maia_coll_find(c, key);',
+    '  return found >= 0 ? c->vals[found] : 0;',
     '}',
     'static int __maia_map_has(void* raw, long key) {',
     '  __maia_collection* c = (__maia_collection*)raw;',
-    '  if (!c) { return 0; }',
-    '  for (int i = 0; i < c->size; i += 1) {',
-    '    if (__maia_coll_key_eq(c->keys[i], key)) { return 1; }',
-    '  }',
-    '  return 0;',
+    '  return __maia_coll_find(c, key) >= 0 ? 1 : 0;',
     '}',
     'static int __maia_map_delete(void* raw, long key) {',
     '  __maia_collection* c = (__maia_collection*)raw;',
-    '  if (!c) { return 0; }',
-    '  for (int i = 0; i < c->size; i += 1) {',
-    '    if (__maia_coll_key_eq(c->keys[i], key)) {',
-    '      for (int j = i + 1; j < c->size; j += 1) {',
-    '        c->keys[j - 1] = c->keys[j];',
-    '        c->vals[j - 1] = c->vals[j];',
-    '      }',
-    '      c->size -= 1;',
-    '      return 1;',
-    '    }',
+    '  int i = __maia_coll_find(c, key);',
+    '  if (i < 0) { return 0; }',
+    '  for (int j = i + 1; j < c->size; j += 1) {',
+    '    c->keys[j - 1] = c->keys[j];',
+    '    c->vals[j - 1] = c->vals[j];',
     '  }',
-    '  return 0;',
+    '  c->size -= 1;',
+    '  if (c->hash_buckets) {',
+    '    if (c->size == 0) { for (int hi = 0; hi < c->hash_cap; hi += 1) { c->hash_buckets[hi] = 0; } }',
+    '    else { __maia_coll_rehash(c, c->hash_cap); }',
+    '  }',
+    '  return 1;',
     '}',
     'static int __maia_map_size(void* raw) {',
     '  __maia_collection* c = (__maia_collection*)raw;',
@@ -16164,7 +16285,10 @@ function emitCollectionsRuntimeHelpersCpp(options = {}) {
     '}',
     'static int __maia_map_clear(void* raw) {',
     '  __maia_collection* c = (__maia_collection*)raw;',
-    '  if (c) { c->size = 0; }',
+    '  if (c) {',
+    '    c->size = 0;',
+    '    if (c->hash_buckets) { for (int i = 0; i < c->hash_cap; i += 1) { c->hash_buckets[i] = 0; } }',
+    '  }',
     '  return 0;',
     '}',
     'static void* __maia_map_new(void* init_arr) {',
@@ -16174,6 +16298,8 @@ function emitCollectionsRuntimeHelpersCpp(options = {}) {
     '  c->capacity = 0;',
     '  c->keys = 0;',
     '  c->vals = 0;',
+    '  c->hash_cap = 0;',
+    '  c->hash_buckets = 0;',
     '  if (init_arr) {',
     '    int len = __maia_runtime_value_length(init_arr);',
     '    for (int i = 0; i < len; i += 1) {',
@@ -16855,23 +16981,38 @@ const __mod_async_ir = __init_mod_async_ir();
 let _acDeps = null;
 function _ac() { return _acDeps; }
 
+const TOP_LEVEL_STATEMENTS_CACHE = new Map();
+
 function __ast_collectors__extractTopLevelStatementNodes(tree) {
   if (!tree || tree.kind !== 'nonterminal') {
     return [];
   }
+  if (TOP_LEVEL_STATEMENTS_CACHE.has(tree)) {
+    return TOP_LEVEL_STATEMENTS_CACHE.get(tree);
+  }
 
   const statements = [];
-  for (const child of (tree.children || [])) {
+  const children = tree.children || [];
+  for (let i = 0; i < children.length; i += 1) {
+    const child = children[i];
     if (!child || child.kind !== 'nonterminal' || child.name !== 'sourceElement') {
       continue;
     }
-    const statementNode = (child.children || []).find(
-      (candidate) => candidate && candidate.kind === 'nonterminal' && candidate.name === 'statement'
-    );
+    const seChildren = child.children || [];
+    let statementNode = null;
+    for (let j = 0; j < seChildren.length; j += 1) {
+      const candidate = seChildren[j];
+      if (candidate && candidate.kind === 'nonterminal' && candidate.name === 'statement') {
+        statementNode = candidate;
+        break;
+      }
+    }
     if (statementNode) {
       statements.push(statementNode);
     }
   }
+  if (TOP_LEVEL_STATEMENTS_CACHE.size > 1024) TOP_LEVEL_STATEMENTS_CACHE.clear();
+  TOP_LEVEL_STATEMENTS_CACHE.set(tree, statements);
   return statements;
 }
 
@@ -16901,12 +17042,35 @@ function __ast_collectors__collectTopLevelFunctionDeclarations(tree) {
     .filter((v) => Boolean(v));
 }
 
+const DIRECT_FUNCTION_EXPRESSION_NAMES = new Set(['functionExpression']);
+const DIRECT_ARROW_FUNCTION_NAMES = new Set(['arrowFunction', 'asyncArrowFunction']);
+const CALLABLE_WRAPPER_NAMES = new Set([
+  'assignmentExpression',
+  'conditionalExpression',
+  'logicalORExpression',
+  'logicalANDExpression',
+  'bitwiseORExpression',
+  'bitwiseXORExpression',
+  'bitwiseANDExpression',
+  'equalityExpression',
+  'relationalExpression',
+  'shiftExpression',
+  'additiveExpression',
+  'multiplicativeExpression',
+  'exponentiationExpression',
+  'unaryExpression',
+  'postfixExpression',
+  'leftHandSideExpression',
+  'newExpression',
+  'memberExpression'
+]);
+
 function __ast_collectors__extractDirectFunctionExpressionInitializer(exprNode) {
-  return __ast_collectors__extractDirectCallableInitializer(exprNode, new Set(['functionExpression']));
+  return __ast_collectors__extractDirectCallableInitializer(exprNode, DIRECT_FUNCTION_EXPRESSION_NAMES);
 }
 
 function __ast_collectors__extractDirectArrowFunctionInitializer(exprNode) {
-  return __ast_collectors__extractDirectCallableInitializer(exprNode, new Set(['arrowFunction', 'asyncArrowFunction']));
+  return __ast_collectors__extractDirectCallableInitializer(exprNode, DIRECT_ARROW_FUNCTION_NAMES);
 }
 
 function __ast_collectors__extractDirectCallableInitializer(exprNode, callableNames) {
@@ -16914,34 +17078,13 @@ function __ast_collectors__extractDirectCallableInitializer(exprNode, callableNa
     return null;
   }
 
-  const wrapperNames = new Set([
-    'assignmentExpression',
-    'conditionalExpression',
-    'logicalORExpression',
-    'logicalANDExpression',
-    'bitwiseORExpression',
-    'bitwiseXORExpression',
-    'bitwiseANDExpression',
-    'equalityExpression',
-    'relationalExpression',
-    'shiftExpression',
-    'additiveExpression',
-    'multiplicativeExpression',
-    'exponentiationExpression',
-    'unaryExpression',
-    'postfixExpression',
-    'leftHandSideExpression',
-    'newExpression',
-    'memberExpression'
-  ]);
-
   let current = exprNode;
   while (current && current.kind === 'nonterminal') {
     if (callableNames.has(current.name)) {
       return current;
     }
 
-    if (!wrapperNames.has(current.name)) {
+    if (!CALLABLE_WRAPPER_NAMES.has(current.name)) {
       return null;
     }
 
@@ -18087,44 +18230,90 @@ function staticModelKey(model) {
   return `${kind}:${String(model.value)}`;
 }
 
-function __static_model__resolveStaticModelFromExpression(expressionNode, targetNode, compileContext, seenBindings = new Set()) {
-  if (!expressionNode || expressionNode.kind !== 'nonterminal') {
-    return null;
+function isAsciiIdentifierName(text) {
+  if (!text || typeof text !== 'string') return false;
+  const len = text.length;
+  if (len === 0) return false;
+  const c0 = text.charCodeAt(0);
+  if (!((c0 >= 65 && c0 <= 90) || (c0 >= 97 && c0 <= 122) || c0 === 95 || c0 === 36)) {
+    return false;
   }
+  for (let i = 1; i < len; i += 1) {
+    const c = text.charCodeAt(i);
+    if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95 || c === 36)) {
+      return false;
+    }
+  }
+  return true;
+}
 
-  let containsUpdateOperator = false;
-  _sm().walk(expressionNode, (candidate) => {
-    if (containsUpdateOperator || !candidate || candidate.kind !== 'terminal') {
-      return;
+function hasUpdateOperator(node) {
+  if (!node || typeof node !== 'object') {
+    return false;
+  }
+  if (node.kind === 'terminal') {
+    return node.token === 'TOKEN__2B__2B_' || node.token === 'TOKEN__2D__2D_';
+  }
+  const children = node.children;
+  if (Array.isArray(children)) {
+    for (let i = 0; i < children.length; i += 1) {
+      if (hasUpdateOperator(children[i])) {
+        return true;
+      }
     }
-    if (candidate.token === 'TOKEN__2B__2B_' || candidate.token === 'TOKEN__2D__2D_') {
-      containsUpdateOperator = true;
-    }
-  });
-  if (containsUpdateOperator) {
+  }
+  return false;
+}
+
+function __static_model__resolveStaticModelFromExpression(expressionNode, targetNode, compileContext, seenBindings = null) {
+  if (!expressionNode || expressionNode.kind !== 'nonterminal') {
     return null;
   }
 
   const canUseCache = compileContext
     && compileContext._staticModelCache
     && targetNode
-    && seenBindings
-    && seenBindings.size === 0;
+    && (!seenBindings || seenBindings.size === 0)
+    && (!compileContext.inlineIdentifierStaticModels || compileContext.inlineIdentifierStaticModels.size === 0);
+  const isSelfTarget = targetNode === expressionNode;
   if (canUseCache) {
-    const perTargetCache = compileContext._staticModelCache.get(targetNode);
-    if (perTargetCache && perTargetCache.has(expressionNode)) {
-      const cached = perTargetCache.get(expressionNode);
-      return cached === compileContext._staticModelNullSentinel ? null : cached;
+    if (isSelfTarget) {
+      const selfCache = compileContext._staticModelSelfCache;
+      if (selfCache && selfCache.has(expressionNode)) {
+        const cached = selfCache.get(expressionNode);
+        return cached === compileContext._staticModelNullSentinel ? null : cached;
+      }
+    } else {
+      const perTargetCache = compileContext._staticModelCache.get(targetNode);
+      if (perTargetCache && perTargetCache.has(expressionNode)) {
+        const cached = perTargetCache.get(expressionNode);
+        return cached === compileContext._staticModelNullSentinel ? null : cached;
+      }
     }
   }
+
+  if (hasUpdateOperator(expressionNode)) {
+    return null;
+  }
+
   const finish = (model) => {
     if (canUseCache) {
-      let perTargetCache = compileContext._staticModelCache.get(targetNode);
-      if (!perTargetCache) {
-        perTargetCache = new Map();
-        compileContext._staticModelCache.set(targetNode, perTargetCache);
+      const stored = model === null ? compileContext._staticModelNullSentinel : model;
+      if (isSelfTarget) {
+        let selfCache = compileContext._staticModelSelfCache;
+        if (!selfCache) {
+          selfCache = new Map();
+          compileContext._staticModelSelfCache = selfCache;
+        }
+        selfCache.set(expressionNode, stored);
+      } else {
+        let perTargetCache = compileContext._staticModelCache.get(targetNode);
+        if (!perTargetCache) {
+          perTargetCache = new Map();
+          compileContext._staticModelCache.set(targetNode, perTargetCache);
+        }
+        perTargetCache.set(expressionNode, stored);
       }
-      perTargetCache.set(expressionNode, model === null ? compileContext._staticModelNullSentinel : model);
     }
     return model;
   };
@@ -18135,7 +18324,7 @@ function __static_model__resolveStaticModelFromExpression(expressionNode, target
   }
 
   const flattenedExpression = _sm().flattenNodeText(expressionNode);
-  if (new RegExp("^[A-Za-z_$][A-Za-z0-9_$]*$").test(flattenedExpression)) {
+  if (isAsciiIdentifierName(flattenedExpression)) {
     const identifierName = flattenedExpression;
     const inlineStaticModel = compileContext
       && compileContext.inlineIdentifierStaticModels
@@ -18143,18 +18332,19 @@ function __static_model__resolveStaticModelFromExpression(expressionNode, target
     if (inlineStaticModel) {
       return finish(inlineStaticModel);
     }
-    if (!seenBindings.has(identifierName)) {
+    if (!seenBindings || !seenBindings.has(identifierName)) {
       const visibleBindings = _sm().collectVisibleVariableBindingsAtNode(targetNode, compileContext);
       const bindingInfo = visibleBindings.get(identifierName) || null;
       if (bindingInfo && bindingInfo.kind === 'initializer' && bindingInfo.expressionNode) {
-        seenBindings.add(identifierName);
+        const nextSeen = seenBindings || new Set();
+        nextSeen.add(identifierName);
         const sourceModel = __static_model__resolveStaticModelFromExpression(
           bindingInfo.expressionNode,
           targetNode,
           compileContext,
-          seenBindings
+          nextSeen
         );
-        seenBindings.delete(identifierName);
+        nextSeen.delete(identifierName);
         if (bindingInfo.staticProjection && bindingInfo.staticProjection.kind === 'array-index'
           && sourceModel && sourceModel.kind === 'array' && Array.isArray(sourceModel.values)) {
           const projected = sourceModel.values[bindingInfo.staticProjection.index] || null;
@@ -18277,7 +18467,7 @@ function __static_model__resolveStaticModelFromExpression(expressionNode, target
 
   if (current.name === 'identifier') {
     const identifierName = _sm().findFirstIdentifierValue(current);
-    if (!identifierName || seenBindings.has(identifierName)) {
+    if (!identifierName || (seenBindings && seenBindings.has(identifierName))) {
       return finish(null);
     }
     const visibleBindings = _sm().collectVisibleVariableBindingsAtNode(targetNode, compileContext);
@@ -18287,14 +18477,15 @@ function __static_model__resolveStaticModelFromExpression(expressionNode, target
       if (!initializerExpr || initializerExpr === current) {
         return finish(null);
       }
-      seenBindings.add(identifierName);
+      const nextSeen = seenBindings || new Set();
+      nextSeen.add(identifierName);
       const resolvedInitializer = __static_model__resolveStaticModelFromExpression(
         initializerExpr,
         targetNode,
         compileContext,
-        seenBindings
+        nextSeen
       );
-      seenBindings.delete(identifierName);
+      nextSeen.delete(identifierName);
       return finish(resolvedInitializer);
     }
     if (bindingInfo.kind === 'catch-param') {
@@ -18306,9 +18497,10 @@ function __static_model__resolveStaticModelFromExpression(expressionNode, target
     if (!bindingInfo.expressionNode) {
       return finish(null);
     }
-    seenBindings.add(identifierName);
-    const resolved = __static_model__resolveStaticModelFromExpression(bindingInfo.expressionNode, targetNode, compileContext, seenBindings);
-    seenBindings.delete(identifierName);
+    const nextSeen = seenBindings || new Set();
+    nextSeen.add(identifierName);
+    const resolved = __static_model__resolveStaticModelFromExpression(bindingInfo.expressionNode, targetNode, compileContext, nextSeen);
+    nextSeen.delete(identifierName);
     return finish(resolved);
   }
 
@@ -19302,9 +19494,59 @@ function __static_model__resolveCallableNodeFromExpression(expressionNode, compi
   return null;
 }
 
+function isQuotedStringLiteralText(text) {
+  const len = text ? text.length : 0;
+  if (len < 2) return false;
+  const quote = text.charCodeAt(0);
+  if (quote !== 39 && quote !== 34) return false;
+  if (text.charCodeAt(len - 1) !== quote) return false;
+  for (let i = 1; i < len - 1; i += 1) {
+    const c = text.charCodeAt(i);
+    if (c === 92) {
+      if (i + 1 >= len - 1) return false;
+      i += 1;
+      continue;
+    }
+    if (c === quote) return false;
+  }
+  return true;
+}
+
+function isSimpleDecimalNumberText(text) {
+  const len = text ? text.length : 0;
+  if (len === 0) return false;
+  let i = 0;
+  if (text.charCodeAt(0) === 45) {
+    i = 1;
+    if (len === 1) return false;
+  }
+  let sawDigitBeforeDot = false;
+  while (i < len) {
+    const c = text.charCodeAt(i);
+    if (c >= 48 && c <= 57) {
+      sawDigitBeforeDot = true;
+      i += 1;
+    } else {
+      break;
+    }
+  }
+  if (!sawDigitBeforeDot) return false;
+  if (i === len) return true;
+  if (text.charCodeAt(i) !== 46) return false;
+  i += 1;
+  if (i >= len) return false;
+  while (i < len) {
+    const c = text.charCodeAt(i);
+    if (c < 48 || c > 57) return false;
+    i += 1;
+  }
+  return true;
+}
+
 function __static_model__resolveFlatStaticPrimitiveModel(expressionNode) {
   const flattenedText = _sm().flattenNodeText(expressionNode, 4096);
-  if (new RegExp("^(?:'(?:\\\\.|[^'\\\\])*'|\"(?:\\\\.|[^\"\\\\])*\")$").test(flattenedText)) {
+  const c0 = flattenedText.length > 0 ? flattenedText.charCodeAt(0) : 0;
+  if ((c0 === 39 || c0 === 34) && isQuotedStringLiteralText(flattenedText)) {
     let rawLiteralText = flattenedText;
     let stringTerminal = null;
     _sm().walk(expressionNode, (n) => {
@@ -19345,7 +19587,7 @@ function __static_model__resolveFlatStaticPrimitiveModel(expressionNode) {
     }
     return { kind: 'string', value: decoded };
   }
-  if (/^-?\d+(\.\d+)?$/.test(flattenedText)) {
+  if (((c0 >= 48 && c0 <= 57) || c0 === 45) && isSimpleDecimalNumberText(flattenedText)) {
     return makeStaticNumberModel(flattenedText);
   }
   if (flattenedText === 'true' || flattenedText === 'false') {
@@ -20664,8 +20906,8 @@ function __type_inference__inferReturnExpressionCppType(expressionNode, returnTy
     return 'int';
   }
 
-  const analysisCompileContext = analysisContext && analysisContext.tree
-    ? {
+  const analysisCompileContext = (analysisContext && analysisContext.tree)
+    ? (analysisContext._analysisCompileContext || (analysisContext._analysisCompileContext = {
       tree: analysisContext.tree,
       strictLowering: false,
       loweringWarnings: [],
@@ -20674,12 +20916,18 @@ function __type_inference__inferReturnExpressionCppType(expressionNode, returnTy
       objectLiteralPropertyTypesByFunctionNode: analysisContext.objectLiteralPropertyTypesByFunctionNode || null,
       callableParameterTypesByNode: analysisContext.callableParameterTypesByNode || null,
       _visibleVariableBindingsCache: analysisContext._visibleVariableBindingsCache || null,
+      _stmtBindingsCache: analysisContext._stmtBindingsCache || null,
       _staticModelCache: analysisContext._staticModelCache || null,
+      _staticModelSelfCache: analysisContext._staticModelSelfCache || null,
       _staticModelNullSentinel: analysisContext._staticModelNullSentinel || null,
       _inferExprTypeCache: analysisContext._inferExprTypeCache || null,
       _inferExprTypeActive: analysisContext._inferExprTypeActive || null
-    }
+    }))
     : null;
+  if (analysisCompileContext) {
+    analysisCompileContext.functionReturnTypes = returnTypeMap;
+    analysisCompileContext.callableParameterTypesByNode = analysisContext.callableParameterTypesByNode || null;
+  }
 
   let loweredExprForTypeHint = null;
   let isSmallExprForHint = true;
@@ -20703,17 +20951,36 @@ function __type_inference__inferReturnExpressionCppType(expressionNode, returnTy
   const nestedLogicalNode = expressionNode.name === 'logicalORExpression' || expressionNode.name === 'logicalANDExpression'
     ? expressionNode
     : (_ti().findFirstNonterminal(expressionNode, 'logicalORExpression') || _ti().findFirstNonterminal(expressionNode, 'logicalANDExpression'));
-  const logicalOperatorTokens = ((nestedLogicalNode && nestedLogicalNode.children) || [])
-    .filter((child) => child && child.kind === 'terminal')
-    .map((child) => String(child.value || '').trim())
-    .filter((token) => token === '||' || token === '&&');
-  if (logicalOperatorTokens.length > 0 && analysisCompileContext && isSmallExprForHint) {
-    const logicalOperands = ((nestedLogicalNode && nestedLogicalNode.children) || []).filter(
-      (child) => child && child.kind === 'nonterminal'
-    );
-    const loweredOperands = logicalOperands.map((operandNode) => _ti().lowerExpressionValue(operandNode, analysisCompileContext));
-    if (loweredOperands.length >= 2 && loweredOperands.every((expr) => __type_inference__isStringLikeLoweredReturnExpression(expr))) {
-      return 'const char*';
+  if (nestedLogicalNode && nestedLogicalNode.children && analysisCompileContext && isSmallExprForHint) {
+    const logicalChildren = nestedLogicalNode.children;
+    let hasLogicalOp = false;
+    for (let li = 0; li < logicalChildren.length; li += 1) {
+      const child = logicalChildren[li];
+      if (child && child.kind === 'terminal') {
+        const tok = String(child.value || '').trim();
+        if (tok === '||' || tok === '&&') {
+          hasLogicalOp = true;
+          break;
+        }
+      }
+    }
+    if (hasLogicalOp) {
+      let operandCount = 0;
+      let allStringLike = true;
+      for (let li = 0; li < logicalChildren.length; li += 1) {
+        const child = logicalChildren[li];
+        if (child && child.kind === 'nonterminal') {
+          operandCount += 1;
+          const expr = _ti().lowerExpressionValue(child, analysisCompileContext);
+          if (!__type_inference__isStringLikeLoweredReturnExpression(expr)) {
+            allStringLike = false;
+            break;
+          }
+        }
+      }
+      if (operandCount >= 2 && allStringLike) {
+        return 'const char*';
+      }
     }
   }
 
@@ -20862,17 +21129,34 @@ function __type_inference__inferFunctionReturnCppType(functionDeclarationNode, r
     retExprNodes = [];
     localBindingCppTypes = new Map();
 
-  for (const statementNode of statementNodes) {
+  for (let si = 0; si < statementNodes.length; si += 1) {
+    const statementNode = statementNodes[si];
     __type_inference__collectReturnExpressionNodesFromStatement(statementNode, retExprNodes);
-    const declarationNode = (statementNode.children || []).find(
-      (child) => child
-        && child.kind === 'nonterminal'
-        && (child.name === 'variableStatement' || child.name === 'letDeclaration' || child.name === 'constDeclaration')
-    );
-    const declarationListNode = declarationNode
-      ? (declarationNode.children || []).find((child) => child && child.kind === 'nonterminal' && child.name === 'variableDeclarationList')
-      : null;
-    for (const variableDeclaration of _ti().extractVariableDeclarations(declarationListNode)) {
+    const stmtChildren = statementNode.children;
+    let declarationNode = null;
+    if (stmtChildren) {
+      for (let ci = 0; ci < stmtChildren.length; ci += 1) {
+        const child = stmtChildren[ci];
+        if (child && child.kind === 'nonterminal' && (child.name === 'variableStatement' || child.name === 'letDeclaration' || child.name === 'constDeclaration')) {
+          declarationNode = child;
+          break;
+        }
+      }
+    }
+    let declarationListNode = null;
+    if (declarationNode && declarationNode.children) {
+      const declChildren = declarationNode.children;
+      for (let ci = 0; ci < declChildren.length; ci += 1) {
+        const child = declChildren[ci];
+        if (child && child.kind === 'nonterminal' && child.name === 'variableDeclarationList') {
+          declarationListNode = child;
+          break;
+        }
+      }
+    }
+    const varDecls = _ti().extractVariableDeclarations(declarationListNode);
+    for (let vi = 0; vi < varDecls.length; vi += 1) {
+      const variableDeclaration = varDecls[vi];
       const variableName = _ti().extractVariableDeclarationName(variableDeclaration);
       const initializerExpr = _ti().extractVariableDeclarationInitializer(variableDeclaration);
       if (!variableName || !initializerExpr) {
@@ -20904,19 +21188,33 @@ function __type_inference__inferFunctionReturnCppType(functionDeclarationNode, r
   }
   }
 
-  const returnCppTypes = retExprNodes.map((expr) => __type_inference__inferReturnExpressionCppType(
-      expr,
-      returnTypeMap,
-      localBindingCppTypes,
-      {
-        ...(analysisContext || {}),
-        currentFunctionNode: functionDeclarationNode
-      }
-    ));
+  const returnCppTypes = [];
+  if (analysisContext) {
+    const prevFnNode = analysisContext.currentFunctionNode;
+    analysisContext.currentFunctionNode = functionDeclarationNode;
+    for (let ri = 0; ri < retExprNodes.length; ri += 1) {
+      returnCppTypes.push(__type_inference__inferReturnExpressionCppType(
+        retExprNodes[ri],
+        returnTypeMap,
+        localBindingCppTypes,
+        analysisContext
+      ));
+    }
+    analysisContext.currentFunctionNode = prevFnNode;
+  } else {
+    for (let ri = 0; ri < retExprNodes.length; ri += 1) {
+      returnCppTypes.push(__type_inference__inferReturnExpressionCppType(
+        retExprNodes[ri],
+        returnTypeMap,
+        localBindingCppTypes,
+        { currentFunctionNode: functionDeclarationNode }
+      ));
+    }
+  }
   return mergeReturnCppTypes(returnCppTypes);
 }
 
-function __type_inference__inferTopLevelFunctionReturnTypes(tree) {
+function __type_inference__inferTopLevelFunctionReturnTypes(tree, sharedCaches) {
   const declarations = _ti().collectTopLevelFunctionDeclarations(tree);
   const functionExpressionBindings = _ti().collectTopLevelFunctionExpressionBindings(tree);
   const arrowFunctionBindings = _ti().collectTopLevelArrowFunctionBindings(tree);
@@ -20926,47 +21224,50 @@ function __type_inference__inferTopLevelFunctionReturnTypes(tree) {
   const analysisContext = {
     tree,
     objectLiteralPropertyTypesByFunctionNode: _ti().collectTopLevelObjectLiteralPropertyTypeInfo(tree),
-    _visibleVariableBindingsCache: new Map(),
-    _staticModelCache: new Map(),
-    _staticModelNullSentinel: Symbol('analysis-static-model-null'),
-    _fnReturnScanCache: new Map(),
+    _visibleVariableBindingsCache: (sharedCaches && sharedCaches._visibleVariableBindingsCache) || new Map(),
+    _stmtBindingsCache: (sharedCaches && sharedCaches._stmtBindingsCache) || new Map(),
+    _staticModelCache: (sharedCaches && sharedCaches._staticModelCache) || new Map(),
+    _staticModelSelfCache: (sharedCaches && sharedCaches._staticModelSelfCache) || new Map(),
+    _staticModelNullSentinel: (sharedCaches && sharedCaches._staticModelNullSentinel) || Symbol('analysis-static-model-null'),
+    _fnReturnScanCache: (sharedCaches && sharedCaches._fnReturnScanCache) || new Map(),
     _inferExprTypeCache: new Map(),
     _inferExprTypeActive: new Set()
   };
   const returnTypes = new Map();
 
-  for (const functionDeclaration of declarations) {
-    const functionName = _ti().extractFunctionDeclarationName(functionDeclaration);
+  for (let d = 0; d < declarations.length; d += 1) {
+    const functionName = _ti().extractFunctionDeclarationName(declarations[d]);
     if (functionName) {
       returnTypes.set(functionName, 'int');
     }
   }
 
-  for (const { bindingName } of functionExpressionBindings) {
-    returnTypes.set(bindingName, 'int');
+  for (let d = 0; d < functionExpressionBindings.length; d += 1) {
+    returnTypes.set(functionExpressionBindings[d].bindingName, 'int');
   }
 
-  for (const { bindingName } of arrowFunctionBindings) {
-    returnTypes.set(bindingName, 'int');
+  for (let d = 0; d < arrowFunctionBindings.length; d += 1) {
+    returnTypes.set(arrowFunctionBindings[d].bindingName, 'int');
   }
 
-  for (const { symbolName } of assignedFunctionExpressionBindings) {
-    returnTypes.set(symbolName, 'int');
+  for (let d = 0; d < assignedFunctionExpressionBindings.length; d += 1) {
+    returnTypes.set(assignedFunctionExpressionBindings[d].symbolName, 'int');
   }
 
-  for (const { symbolName } of objectLiteralFunctionExpressionBindings) {
-    returnTypes.set(symbolName, 'int');
+  for (let d = 0; d < objectLiteralFunctionExpressionBindings.length; d += 1) {
+    returnTypes.set(objectLiteralFunctionExpressionBindings[d].symbolName, 'int');
   }
 
-  for (const { symbolName } of callArgumentFunctionExpressionBindings) {
-    returnTypes.set(symbolName, 'int');
+  for (let d = 0; d < callArgumentFunctionExpressionBindings.length; d += 1) {
+    returnTypes.set(callArgumentFunctionExpressionBindings[d].symbolName, 'int');
   }
 
   const maxIterations = Math.min(16, declarations.length + functionExpressionBindings.length + arrowFunctionBindings.length + assignedFunctionExpressionBindings.length + objectLiteralFunctionExpressionBindings.length + callArgumentFunctionExpressionBindings.length + 1);
   for (let i = 0; i < maxIterations; i += 1) {
     let changed = false;
 
-    for (const functionDeclaration of declarations) {
+    for (let d = 0; d < declarations.length; d += 1) {
+      const functionDeclaration = declarations[d];
       const functionName = _ti().extractFunctionDeclarationName(functionDeclaration);
       if (!functionName) {
         continue;
@@ -20979,42 +21280,47 @@ function __type_inference__inferTopLevelFunctionReturnTypes(tree) {
       }
     }
 
-    for (const { bindingName, functionExpressionNode } of functionExpressionBindings) {
-      const inferredType = __type_inference__inferFunctionReturnCppType(functionExpressionNode, returnTypes, analysisContext);
-      if (returnTypes.get(bindingName) !== inferredType) {
-        returnTypes.set(bindingName, inferredType);
+    for (let d = 0; d < functionExpressionBindings.length; d += 1) {
+      const item = functionExpressionBindings[d];
+      const inferredType = __type_inference__inferFunctionReturnCppType(item.functionExpressionNode, returnTypes, analysisContext);
+      if (returnTypes.get(item.bindingName) !== inferredType) {
+        returnTypes.set(item.bindingName, inferredType);
         changed = true;
       }
     }
 
-    for (const { bindingName, arrowFunctionNode } of arrowFunctionBindings) {
-      const inferredType = __type_inference__inferFunctionReturnCppType(arrowFunctionNode, returnTypes, analysisContext);
-      if (returnTypes.get(bindingName) !== inferredType) {
-        returnTypes.set(bindingName, inferredType);
+    for (let d = 0; d < arrowFunctionBindings.length; d += 1) {
+      const item = arrowFunctionBindings[d];
+      const inferredType = __type_inference__inferFunctionReturnCppType(item.arrowFunctionNode, returnTypes, analysisContext);
+      if (returnTypes.get(item.bindingName) !== inferredType) {
+        returnTypes.set(item.bindingName, inferredType);
         changed = true;
       }
     }
 
-    for (const { symbolName, functionExpressionNode } of assignedFunctionExpressionBindings) {
-      const inferredType = __type_inference__inferFunctionReturnCppType(functionExpressionNode, returnTypes, analysisContext);
-      if (returnTypes.get(symbolName) !== inferredType) {
-        returnTypes.set(symbolName, inferredType);
+    for (let d = 0; d < assignedFunctionExpressionBindings.length; d += 1) {
+      const item = assignedFunctionExpressionBindings[d];
+      const inferredType = __type_inference__inferFunctionReturnCppType(item.functionExpressionNode, returnTypes, analysisContext);
+      if (returnTypes.get(item.symbolName) !== inferredType) {
+        returnTypes.set(item.symbolName, inferredType);
         changed = true;
       }
     }
 
-    for (const { symbolName, functionExpressionNode } of objectLiteralFunctionExpressionBindings) {
-      const inferredType = __type_inference__inferFunctionReturnCppType(functionExpressionNode, returnTypes, analysisContext);
-      if (returnTypes.get(symbolName) !== inferredType) {
-        returnTypes.set(symbolName, inferredType);
+    for (let d = 0; d < objectLiteralFunctionExpressionBindings.length; d += 1) {
+      const item = objectLiteralFunctionExpressionBindings[d];
+      const inferredType = __type_inference__inferFunctionReturnCppType(item.functionExpressionNode, returnTypes, analysisContext);
+      if (returnTypes.get(item.symbolName) !== inferredType) {
+        returnTypes.set(item.symbolName, inferredType);
         changed = true;
       }
     }
 
-    for (const { symbolName, functionExpressionNode } of callArgumentFunctionExpressionBindings) {
-      const inferredType = __type_inference__inferFunctionReturnCppType(functionExpressionNode, returnTypes, analysisContext);
-      if (returnTypes.get(symbolName) !== inferredType) {
-        returnTypes.set(symbolName, inferredType);
+    for (let d = 0; d < callArgumentFunctionExpressionBindings.length; d += 1) {
+      const item = callArgumentFunctionExpressionBindings[d];
+      const inferredType = __type_inference__inferFunctionReturnCppType(item.functionExpressionNode, returnTypes, analysisContext);
+      if (returnTypes.get(item.symbolName) !== inferredType) {
+        returnTypes.set(item.symbolName, inferredType);
         changed = true;
       }
     }
@@ -21027,7 +21333,7 @@ function __type_inference__inferTopLevelFunctionReturnTypes(tree) {
   return returnTypes;
 }
 
-function __type_inference__refineFunctionReturnTypesWithParameterInfo(tree, returnTypes, callableParameterTypesByNode) {
+function __type_inference__refineFunctionReturnTypesWithParameterInfo(tree, returnTypes, callableParameterTypesByNode, sharedCaches) {
   if (!tree || !returnTypes || !callableParameterTypesByNode) {
     return returnTypes;
   }
@@ -21042,15 +21348,22 @@ function __type_inference__refineFunctionReturnTypesWithParameterInfo(tree, retu
     tree,
     objectLiteralPropertyTypesByFunctionNode: _ti().collectTopLevelObjectLiteralPropertyTypeInfo(tree),
     callableParameterTypesByNode,
-    _visibleVariableBindingsCache: new Map(),
-    _staticModelCache: new Map(),
-    _staticModelNullSentinel: Symbol('analysis-static-model-null')
+    _visibleVariableBindingsCache: (sharedCaches && sharedCaches._visibleVariableBindingsCache) || new Map(),
+    _stmtBindingsCache: (sharedCaches && sharedCaches._stmtBindingsCache) || new Map(),
+    _staticModelCache: (sharedCaches && sharedCaches._staticModelCache) || new Map(),
+    _staticModelSelfCache: (sharedCaches && sharedCaches._staticModelSelfCache) || new Map(),
+    _staticModelNullSentinel: (sharedCaches && sharedCaches._staticModelNullSentinel) || Symbol('analysis-static-model-null'),
+    _fnReturnScanCache: (sharedCaches && sharedCaches._fnReturnScanCache) || new Map(),
+    _inferExprTypeCache: new Map(),
+    _inferExprTypeActive: new Set()
   };
 
-  for (let i = 0; i < declarations.length + functionExpressionBindings.length + arrowFunctionBindings.length + assignedFunctionExpressionBindings.length + objectLiteralFunctionExpressionBindings.length + callArgumentFunctionExpressionBindings.length + 1; i += 1) {
+  const maxIterations = Math.min(16, declarations.length + functionExpressionBindings.length + arrowFunctionBindings.length + assignedFunctionExpressionBindings.length + objectLiteralFunctionExpressionBindings.length + callArgumentFunctionExpressionBindings.length + 1);
+  for (let i = 0; i < maxIterations; i += 1) {
     let changed = false;
 
-    for (const functionDeclaration of declarations) {
+    for (let d = 0; d < declarations.length; d += 1) {
+      const functionDeclaration = declarations[d];
       const functionName = _ti().extractFunctionDeclarationName(functionDeclaration);
       if (!functionName) {
         continue;
@@ -21063,42 +21376,47 @@ function __type_inference__refineFunctionReturnTypesWithParameterInfo(tree, retu
       }
     }
 
-    for (const { bindingName, functionExpressionNode } of functionExpressionBindings) {
-      const inferredType = __type_inference__inferFunctionReturnCppType(functionExpressionNode, returnTypes, analysisContext);
-      if (returnTypes.get(bindingName) !== inferredType) {
-        returnTypes.set(bindingName, inferredType);
+    for (let d = 0; d < functionExpressionBindings.length; d += 1) {
+      const item = functionExpressionBindings[d];
+      const inferredType = __type_inference__inferFunctionReturnCppType(item.functionExpressionNode, returnTypes, analysisContext);
+      if (returnTypes.get(item.bindingName) !== inferredType) {
+        returnTypes.set(item.bindingName, inferredType);
         changed = true;
       }
     }
 
-    for (const { bindingName, arrowFunctionNode } of arrowFunctionBindings) {
-      const inferredType = __type_inference__inferFunctionReturnCppType(arrowFunctionNode, returnTypes, analysisContext);
-      if (returnTypes.get(bindingName) !== inferredType) {
-        returnTypes.set(bindingName, inferredType);
+    for (let d = 0; d < arrowFunctionBindings.length; d += 1) {
+      const item = arrowFunctionBindings[d];
+      const inferredType = __type_inference__inferFunctionReturnCppType(item.arrowFunctionNode, returnTypes, analysisContext);
+      if (returnTypes.get(item.bindingName) !== inferredType) {
+        returnTypes.set(item.bindingName, inferredType);
         changed = true;
       }
     }
 
-    for (const { symbolName, functionExpressionNode } of assignedFunctionExpressionBindings) {
-      const inferredType = __type_inference__inferFunctionReturnCppType(functionExpressionNode, returnTypes, analysisContext);
-      if (returnTypes.get(symbolName) !== inferredType) {
-        returnTypes.set(symbolName, inferredType);
+    for (let d = 0; d < assignedFunctionExpressionBindings.length; d += 1) {
+      const item = assignedFunctionExpressionBindings[d];
+      const inferredType = __type_inference__inferFunctionReturnCppType(item.functionExpressionNode, returnTypes, analysisContext);
+      if (returnTypes.get(item.symbolName) !== inferredType) {
+        returnTypes.set(item.symbolName, inferredType);
         changed = true;
       }
     }
 
-    for (const { symbolName, functionExpressionNode } of objectLiteralFunctionExpressionBindings) {
-      const inferredType = __type_inference__inferFunctionReturnCppType(functionExpressionNode, returnTypes, analysisContext);
-      if (returnTypes.get(symbolName) !== inferredType) {
-        returnTypes.set(symbolName, inferredType);
+    for (let d = 0; d < objectLiteralFunctionExpressionBindings.length; d += 1) {
+      const item = objectLiteralFunctionExpressionBindings[d];
+      const inferredType = __type_inference__inferFunctionReturnCppType(item.functionExpressionNode, returnTypes, analysisContext);
+      if (returnTypes.get(item.symbolName) !== inferredType) {
+        returnTypes.set(item.symbolName, inferredType);
         changed = true;
       }
     }
 
-    for (const { symbolName, functionExpressionNode } of callArgumentFunctionExpressionBindings) {
-      const inferredType = __type_inference__inferFunctionReturnCppType(functionExpressionNode, returnTypes, analysisContext);
-      if (returnTypes.get(symbolName) !== inferredType) {
-        returnTypes.set(symbolName, inferredType);
+    for (let d = 0; d < callArgumentFunctionExpressionBindings.length; d += 1) {
+      const item = callArgumentFunctionExpressionBindings[d];
+      const inferredType = __type_inference__inferFunctionReturnCppType(item.functionExpressionNode, returnTypes, analysisContext);
+      if (returnTypes.get(item.symbolName) !== inferredType) {
+        returnTypes.set(item.symbolName, inferredType);
         changed = true;
       }
     }
@@ -24807,17 +25125,29 @@ function __expression_lowering__lowerExpressionValue(node, compileContext) {
         return '0';
       }
       let result = `${isThisMember ? segments[0] : _el().lowerIdentifierValue(segments[0], compileContext)}`;
+      let curClass = isThisMember ? _el().findEnclosingClassNameAtNode(node, compileContext) : null;
       for (let i = 1; i < segments.length; i++) {
         if (i === 1) {
           result = `${result}${isThisMember ? '->' : '.'}${segments[i]}`;
+          if (curClass && compileContext && compileContext.classFieldTypes) {
+            curClass = compileContext.classFieldTypes.get(`${curClass}.${segments[1]}`) || null;
+          } else {
+            curClass = null;
+          }
+        } else if (isThisMember && curClass && compileContext && compileContext.topLevelClassNames && compileContext.topLevelClassNames.has(curClass) && compileContext.classFieldsByName && compileContext.classFieldsByName.has(curClass) && compileContext.classFieldsByName.get(curClass).has(segments[i])) {
+          result = `((${curClass}*)(${result}))->${_el().sanitizeCppIdentifier(segments[i])}`;
+          curClass = (compileContext.classFieldTypes && compileContext.classFieldTypes.get(`${curClass}.${segments[i]}`)) || null;
         } else if (segments[i] === 'length') {
           if (compileContext) compileContext.runtimeFallbackHelpersUsed = true;
           result = `__maia_runtime_value_length((void*)(${result}))`;
+          curClass = null;
         } else if (isThisMember) {
           if (compileContext) compileContext.runtimeFallbackHelpersUsed = true;
           result = `__maia_runtime_value_get_property((void*)(${result}), (void*)${_el().staticStringLiteralCpp(segments[i])})`;
+          curClass = null;
         } else {
           result = `${result}.${segments[i]}`;
+          curClass = null;
         }
       }
       return result;
@@ -26435,6 +26765,13 @@ const __mod_runtime_emitters = __init_mod_runtime_emitters();
 let _clDeps = null;
 function _cl() { return _clDeps; }
 
+const STATIC_LOCAL_METHOD_NAMES = new Set([
+  'padStart', 'padEnd', 'map', 'filter', 'some', 'every', 'find', 'findIndex', 'reduce', 'reduceRight', 'includes'
+]);
+const DYNAMIC_ARRAY_HOFS = new Set([
+  'forEach', 'map', 'filter', 'reduce', 'reduceRight', 'find', 'findIndex', 'some', 'every'
+]);
+
 function __call_lowering__isSideEffectFreeInlineArgument(node) {
   if (!node || node.kind !== 'nonterminal') {
     return false;
@@ -26917,16 +27254,13 @@ function __call_lowering__lowerCallExpressionValue(node, compileContext) {
   // stay inside the generated runtime. Restrict this to methods implemented by
   // the static evaluator: resolving arbitrary calls here is both unsound and
   // unnecessarily expensive for host APIs such as Reflect.set.
-  const staticLocalMethodNames = new Set([
-    'padStart', 'padEnd', 'map', 'filter', 'some', 'every', 'find', 'findIndex', 'reduce', 'reduceRight', 'includes'
-  ]);
   const hasDynamicClosureArg = Boolean(
     compileContext
     && compileContext.closurePlan
     && compileContext.closurePlan.orderedClosures.length > 0
     && argExprs.some((a) => _cl().findFirstNonterminal(a, 'arrowFunction') || _cl().findFirstNonterminal(a, 'functionExpression'))
   );
-  if (staticLocalMethodNames.has(directPropertyName) && !hasDynamicClosureArg) {
+  if (STATIC_LOCAL_METHOD_NAMES.has(directPropertyName) && !hasDynamicClosureArg) {
     const staticCallModel = _cl().resolveStaticModelFromExpression(node, node, compileContext);
     const loweredStaticCall = _cl().lowerStaticModelToRuntimeExpression(staticCallModel);
     if (loweredStaticCall !== null) {
@@ -27587,9 +27921,6 @@ function __call_lowering__lowerCallExpressionValue(node, compileContext) {
     }
   }
 
-  const DYNAMIC_ARRAY_HOFS = new Set([
-    'forEach', 'map', 'filter', 'reduce', 'reduceRight', 'find', 'findIndex', 'some', 'every'
-  ]);
   if (!loweredCall && baseExpressionNode && directPropertyName && DYNAMIC_ARRAY_HOFS.has(directPropertyName) && argExprs.length >= 1) {
     const baseHead = Array.isArray(pathSegments) && pathSegments.length > 0 ? pathSegments[0] : null;
     if (!['Promise', 'Object', 'Reflect', 'Math', 'JSON', 'console', 'Atomics'].includes(baseHead)) {
@@ -31019,6 +31350,7 @@ function collectClassMetadataForContext(tree, compileContext) {
   if (!compileContext) return;
   if (!compileContext.classMethodParams) compileContext.classMethodParams = new Map();
   if (!compileContext.classMethodsByName) compileContext.classMethodsByName = new Map();
+  if (!compileContext.classFieldsByName) compileContext.classFieldsByName = new Map();
   if (!compileContext.classFieldTypes) compileContext.classFieldTypes = new Map();
 
   const classDeclarations = _ce().collectTopLevelClassDeclarations(tree);
@@ -31075,6 +31407,9 @@ function collectClassMetadataForContext(tree, compileContext) {
         const lhsMember = _ce().findFirstNonterminal(lhs, 'memberExpression') || lhs;
         const lhsSegs = _ce().extractPathFromMemberExpression(lhsMember, null);
         if (lhsSegs && lhsSegs.length === 2 && lhsSegs[0] === 'this') {
+          let fSet = compileContext.classFieldsByName.get(className);
+          if (!fSet) { fSet = new Set(); compileContext.classFieldsByName.set(className, fSet); }
+          fSet.add(lhsSegs[1]);
           const newExpr = _ce().findFirstNonterminal(rhs, 'newExpression');
           const info = newExpr ? _ce().extractDirectNewClassInfo(newExpr, compileContext) : null;
           if (info && info.className) {
@@ -33015,11 +33350,6 @@ function emitConsoleConcatHelpersCpp(tree, compileContext) {
 
   return [
     'extern "C" int snprintf(char* buffer, unsigned long size, const char* format, ...);',
-    'static char* __maia_console_next_buffer(void) {',
-    '  char* buffer = new char[256];',
-    '  buffer[0] = \'\\0\';',
-    '  return buffer;',
-    '}',
     'static const char* __maia_console_to_cstr_string(const void* value) {',
     '  const char* text = (const char*)value;',
     '  const char* safe_text = text;',
@@ -33032,7 +33362,22 @@ function emitConsoleConcatHelpersCpp(tree, compileContext) {
     '  return safe_text;',
     '}',
     'static const char* __maia_console_to_cstr_number(double value) {',
-    '  char* buffer = __maia_console_next_buffer();',
+    '  if (value >= 0.0 && value < 2147483647.0) {',
+    '    int iv = (int)value;',
+    '    if ((double)iv == value) {',
+    '      int len = 1;',
+    '      int t = iv;',
+    '      while (t >= 10) { t /= 10; len += 1; }',
+    '      char* buf = new char[len + 1];',
+    '      buf[len] = \'\\0\';',
+    '      int pos = len - 1;',
+    '      if (iv == 0) { buf[0] = \'0\'; }',
+    '      else { while (iv > 0) { buf[pos] = (char)(\'0\' + (iv % 10)); iv /= 10; pos -= 1; } }',
+    '      return buf;',
+    '    }',
+    '  }',
+    '  char* buffer = new char[256];',
+    '  buffer[0] = \'\\0\';',
     '  snprintf(buffer, 256, "%.17g", value);',
     '  return buffer;',
     '}',
@@ -33936,6 +34281,89 @@ function getLambdaBindingStateAtCallNode(callNode, pathSegments, compileContext)
   return visibleStates.get(pathSegments[0]) || null;
 }
 
+function extractRootBindingNameFromExpressionNode(expressionNode) {
+  if (!expressionNode || expressionNode.kind !== 'nonterminal') {
+    return null;
+  }
+  const directIdentifier = expressionNode.name === 'identifier'
+    ? findFirstIdentifierValue(expressionNode)
+    : null;
+  if (directIdentifier) {
+    return directIdentifier;
+  }
+  const memberExprNode = expressionNode.name === 'memberExpression'
+    ? expressionNode
+    : findFirstNonterminal(expressionNode, 'memberExpression');
+  if (memberExprNode) {
+    const pathSegments = extractPathFromMemberExpression(memberExprNode, null);
+    if (Array.isArray(pathSegments) && pathSegments.length > 0) {
+      return pathSegments[0];
+    }
+  }
+  return findFirstIdentifierValue(expressionNode) || null;
+}
+
+function collectMutatedBindingNamesFromExpression(expressionNode) {
+  const mutatedNames = new Set();
+  if (!expressionNode || expressionNode.kind !== 'nonterminal') {
+    return mutatedNames;
+  }
+
+  const assignmentExpressionNode = expressionNode.name === 'assignmentExpression'
+    ? expressionNode
+    : findFirstNonterminal(expressionNode, 'assignmentExpression');
+  if (assignmentExpressionNode) {
+    const assignmentChildren = assignmentExpressionNode.children || [];
+    if (assignmentChildren.length === 3) {
+      const lhsIdentifier = lowerIdentifierFromLeftHandSideExpression(assignmentChildren[0], null);
+      let operatorToken = (assignmentChildren[1] && assignmentChildren[1].children || []).find(
+        (child) => child && child.kind === 'terminal'
+      ) || null;
+      if (!operatorToken && assignmentChildren[1]) {
+        walk(assignmentChildren[1], (child) => {
+          if (!operatorToken && child && child.kind === 'terminal') {
+            operatorToken = child;
+          }
+        });
+      }
+      const operatorValue = String(operatorToken && operatorToken.value || '').trim();
+      if (lhsIdentifier && lhsIdentifier.includes('.')) {
+        mutatedNames.add(lhsIdentifier.split('.')[0]);
+      } else if (lhsIdentifier && operatorValue && operatorValue !== '=') {
+        mutatedNames.add(lhsIdentifier);
+      }
+    }
+  }
+
+  const callExpressionNode = extractDirectCallExpressionNode(expressionNode);
+  if (callExpressionNode) {
+    const { memberExprNode, argExprs } = extractCallExpressionMemberAndArgs(callExpressionNode);
+    const pathSegments = memberExprNode ? extractPathFromMemberExpression(memberExprNode, null) : null;
+    const pathLabel = Array.isArray(pathSegments) ? pathSegments.join('.') : '';
+    if ((pathLabel === 'Reflect.set' || pathLabel === 'Reflect.deleteProperty' || pathLabel === 'Object.defineProperty')
+      && argExprs.length >= 1) {
+      const targetName = extractRootBindingNameFromExpressionNode(argExprs[0]);
+      if (targetName) {
+        mutatedNames.add(targetName);
+      }
+    }
+    if (pathLabel === 'Object.assign' && argExprs.length >= 1) {
+      const targetName = extractRootBindingNameFromExpressionNode(argExprs[0]);
+      if (targetName) {
+        mutatedNames.add(targetName);
+      }
+    }
+    const lastSeg = Array.isArray(pathSegments) && pathSegments.length >= 2 ? pathSegments[pathSegments.length - 1] : null;
+    if (lastSeg && (lastSeg === 'push' || lastSeg === 'pop' || lastSeg === 'shift' || lastSeg === 'unshift'
+      || lastSeg === 'splice' || lastSeg === 'reverse' || lastSeg === 'sort' || lastSeg === 'fill'
+      || lastSeg === 'copyWithin' || lastSeg === 'set' || lastSeg === 'add' || lastSeg === 'delete' || lastSeg === 'clear')) {
+      mutatedNames.add(pathSegments[0]);
+    }
+  }
+
+  return mutatedNames;
+}
+
 function collectVisibleVariableBindingsAtNode(targetNode, compileContext) {
   const bindings = new Map();
   if (!compileContext || !compileContext.tree || !targetNode) {
@@ -33945,93 +34373,28 @@ function collectVisibleVariableBindingsAtNode(targetNode, compileContext) {
     return compileContext._visibleVariableBindingsCache.get(targetNode);
   }
 
-  function extractRootBindingNameFromExpressionNode(expressionNode) {
-    if (!expressionNode || expressionNode.kind !== 'nonterminal') {
-      return null;
-    }
-    const directIdentifier = expressionNode.name === 'identifier'
-      ? findFirstIdentifierValue(expressionNode)
-      : null;
-    if (directIdentifier) {
-      return directIdentifier;
-    }
-    const memberExprNode = expressionNode.name === 'memberExpression'
-      ? expressionNode
-      : findFirstNonterminal(expressionNode, 'memberExpression');
-    if (memberExprNode) {
-      const pathSegments = extractPathFromMemberExpression(memberExprNode, null);
-      if (Array.isArray(pathSegments) && pathSegments.length > 0) {
-        return pathSegments[0];
-      }
-    }
-    return findFirstIdentifierValue(expressionNode) || null;
-  }
-
-  function collectMutatedBindingNamesFromExpression(expressionNode) {
-    const mutatedNames = new Set();
-    if (!expressionNode || expressionNode.kind !== 'nonterminal') {
-      return mutatedNames;
-    }
-
-    const assignmentExpressionNode = expressionNode.name === 'assignmentExpression'
-      ? expressionNode
-      : findFirstNonterminal(expressionNode, 'assignmentExpression');
-    if (assignmentExpressionNode) {
-      const assignmentChildren = assignmentExpressionNode.children || [];
-      if (assignmentChildren.length === 3) {
-        const lhsIdentifier = lowerIdentifierFromLeftHandSideExpression(assignmentChildren[0], null);
-        let operatorToken = (assignmentChildren[1] && assignmentChildren[1].children || []).find(
-          (child) => child && child.kind === 'terminal'
-        ) || null;
-        if (!operatorToken && assignmentChildren[1]) {
-          walk(assignmentChildren[1], (child) => {
-            if (!operatorToken && child && child.kind === 'terminal') {
-              operatorToken = child;
-            }
-          });
-        }
-        const operatorValue = String(operatorToken && operatorToken.value || '').trim();
-        if (lhsIdentifier && lhsIdentifier.includes('.')) {
-          mutatedNames.add(lhsIdentifier.split('.')[0]);
-        } else if (lhsIdentifier && operatorValue && operatorValue !== '=') {
-          mutatedNames.add(lhsIdentifier);
-        }
-      }
-    }
-
-    const callExpressionNode = extractDirectCallExpressionNode(expressionNode);
-    if (callExpressionNode) {
-      const { memberExprNode, argExprs } = extractCallExpressionMemberAndArgs(callExpressionNode);
-      const pathSegments = memberExprNode ? extractPathFromMemberExpression(memberExprNode, null) : null;
-      const pathLabel = Array.isArray(pathSegments) ? pathSegments.join('.') : '';
-      if ((pathLabel === 'Reflect.set' || pathLabel === 'Reflect.deleteProperty' || pathLabel === 'Object.defineProperty')
-        && argExprs.length >= 1) {
-        const targetName = extractRootBindingNameFromExpressionNode(argExprs[0]);
-        if (targetName) {
-          mutatedNames.add(targetName);
-        }
-      }
-      if (pathLabel === 'Object.assign' && argExprs.length >= 1) {
-        const targetName = extractRootBindingNameFromExpressionNode(argExprs[0]);
-        if (targetName) {
-          mutatedNames.add(targetName);
-        }
-      }
-      const lastSeg = Array.isArray(pathSegments) && pathSegments.length >= 2 ? pathSegments[pathSegments.length - 1] : null;
-      if (lastSeg && (lastSeg === 'push' || lastSeg === 'pop' || lastSeg === 'shift' || lastSeg === 'unshift'
-        || lastSeg === 'splice' || lastSeg === 'reverse' || lastSeg === 'sort' || lastSeg === 'fill'
-        || lastSeg === 'copyWithin' || lastSeg === 'set' || lastSeg === 'add' || lastSeg === 'delete' || lastSeg === 'clear')) {
-        mutatedNames.add(pathSegments[0]);
-      }
-    }
-
-    return mutatedNames;
-  }
-
   const path = findNodePath(compileContext.tree, targetNode);
+  let scopeCacheKey = targetNode;
+  for (let pi = path.length - 1; pi >= 0; pi -= 1) {
+    const pn = path[pi];
+    if (!pn || pn.kind !== 'nonterminal') continue;
+    if (pn.name === 'statement' || pn.name === 'block' || pn.name === 'functionBody'
+      || pn.name === 'asyncFunctionBody' || pn.name === 'arrowFunction'
+      || pn.name === 'asyncArrowFunction' || pn.name === 'functionExpression') {
+      scopeCacheKey = pn;
+      break;
+    }
+  }
+  if (scopeCacheKey !== targetNode && compileContext._visibleVariableBindingsCache && compileContext._visibleVariableBindingsCache.has(scopeCacheKey)) {
+    const sharedBindings = compileContext._visibleVariableBindingsCache.get(scopeCacheKey);
+    compileContext._visibleVariableBindingsCache.set(targetNode, sharedBindings);
+    return sharedBindings;
+  }
+
   const scopeContainers = [compileContext.tree];
 
-  for (const node of path) {
+  for (let pi = 0; pi < path.length; pi += 1) {
+    const node = path[pi];
     if (!node || node === compileContext.tree || node.kind !== 'nonterminal') {
       continue;
     }
@@ -34252,6 +34615,9 @@ function collectVisibleVariableBindingsAtNode(targetNode, compileContext) {
   }
 
   if (compileContext._visibleVariableBindingsCache) {
+    if (scopeCacheKey !== targetNode) {
+      compileContext._visibleVariableBindingsCache.set(scopeCacheKey, bindings);
+    }
     compileContext._visibleVariableBindingsCache.set(targetNode, bindings);
   }
   return bindings;
@@ -34532,27 +34898,48 @@ function collectBindingNamesFromStatement(statementNode) {
   return names;
 }
 
+const SCOPE_STATEMENTS_CACHE = new Map();
+
 function extractStatementsFromScopeContainer(containerNode) {
   if (!containerNode || containerNode.kind !== 'nonterminal') {
     return [];
   }
+  const cached = SCOPE_STATEMENTS_CACHE.get(containerNode);
+  if (cached) {
+    return cached;
+  }
 
+  let result = [];
+  const children = containerNode.children || [];
   if (containerNode.name === 'functionBody' || containerNode.name === 'asyncFunctionBody') {
-    return (containerNode.children || [])
-      .filter((child) => child && child.kind === 'nonterminal' && child.name === 'sourceElement')
-      .map((sourceElement) => (sourceElement.children || []).find(
-        (child) => child && child.kind === 'nonterminal' && child.name === 'statement'
-      ))
-      .filter((v) => Boolean(v));
+    result = [];
+    for (let i = 0; i < children.length; i += 1) {
+      const child = children[i];
+      if (!child || child.kind !== 'nonterminal' || child.name !== 'sourceElement') {
+        continue;
+      }
+      const seChildren = child.children || [];
+      for (let j = 0; j < seChildren.length; j += 1) {
+        const stmt = seChildren[j];
+        if (stmt && stmt.kind === 'nonterminal' && stmt.name === 'statement') {
+          result.push(stmt);
+          break;
+        }
+      }
+    }
+  } else if (containerNode.name === 'block') {
+    result = [];
+    for (let i = 0; i < children.length; i += 1) {
+      const child = children[i];
+      if (child && child.kind === 'nonterminal' && child.name === 'statement') {
+        result.push(child);
+      }
+    }
   }
 
-  if (containerNode.name === 'block') {
-    return (containerNode.children || []).filter(
-      (child) => child && child.kind === 'nonterminal' && child.name === 'statement'
-    );
-  }
-
-  return [];
+  if (SCOPE_STATEMENTS_CACHE.size > 16384) SCOPE_STATEMENTS_CACHE.clear();
+  SCOPE_STATEMENTS_CACHE.set(containerNode, result);
+  return result;
 }
 
 function findBoundVariableInitializerExpressionAtNode(name, node, compileContext) {
@@ -34753,7 +35140,15 @@ function extractFormalParameterNamesFromNode(node) {
 function buildCompileContext(tree, hostRegistry, optionsArg = {}) {
   if (tree && tree.kind === '__never') { return null; }
   if (!hostRegistry) { hostRegistry = createHostRegistry(); }
-  const functionReturnTypes = profileStep("ctx.inferTopLevelFunctionReturnTypes", () => inferTopLevelFunctionReturnTypes(tree));
+  const sharedCaches = {
+    _visibleVariableBindingsCache: new Map(),
+    _stmtBindingsCache: new Map(),
+    _staticModelCache: new Map(),
+    _staticModelSelfCache: new Map(),
+    _staticModelNullSentinel: Symbol('static-model-null'),
+    _fnReturnScanCache: new Map()
+  };
+  const functionReturnTypes = profileStep("ctx.inferTopLevelFunctionReturnTypes", () => inferTopLevelFunctionReturnTypes(tree, sharedCaches));
   const lambdaStats = profileStep("ctx.collectLambdaSignatures", () => collectLambdaSignatures(tree));
   const topLevelArrowFunctionBindings = collectTopLevelArrowFunctionBindings(tree);
   const topLevelAssignedFunctionExpressionBindings = collectTopLevelAssignedFunctionExpressionBindings(tree);
@@ -34778,9 +35173,12 @@ function buildCompileContext(tree, hostRegistry, optionsArg = {}) {
 
   const baseCompileContext = {
     tree,
-    _visibleVariableBindingsCache: new Map(),
-    _staticModelCache: new Map(),
-    _staticModelNullSentinel: Symbol('static-model-null'),
+    _visibleVariableBindingsCache: sharedCaches._visibleVariableBindingsCache,
+    _stmtBindingsCache: sharedCaches._stmtBindingsCache,
+    _staticModelCache: sharedCaches._staticModelCache,
+    _staticModelSelfCache: sharedCaches._staticModelSelfCache,
+    _staticModelNullSentinel: sharedCaches._staticModelNullSentinel,
+    _fnReturnScanCache: sharedCaches._fnReturnScanCache,
     _inferExprTypeCache: new Map(),
     _inferExprTypeActive: new Set(),
     topLevelFunctionExpressionSymbols: new Map(
@@ -34795,13 +35193,14 @@ function buildCompileContext(tree, hostRegistry, optionsArg = {}) {
     functionReturnTypes
   };
   const callableParameterTypesByNode = profileStep("ctx.collectCallableParameterCppTypes", () => collectCallableParameterCppTypes(tree, baseCompileContext));
-  profileStep("ctx.refineFunctionReturnTypesWithParameterInfo", () => refineFunctionReturnTypesWithParameterInfo(tree, functionReturnTypes, callableParameterTypesByNode));
+  profileStep("ctx.refineFunctionReturnTypesWithParameterInfo", () => refineFunctionReturnTypesWithParameterInfo(tree, functionReturnTypes, callableParameterTypesByNode, sharedCaches));
 
   const compileContext = {
     tree,
     hostRegistry,
     strictLowering: Boolean(options.strictLowering),
     library: Boolean(options.library),
+    _stmtBindingsCache: sharedCaches._stmtBindingsCache,
     loweringWarnings: [],
     loweringWarningKeys: new Set(),
     localFunctionNames: collectTopLevelFunctionNames(tree),
@@ -34826,9 +35225,11 @@ function buildCompileContext(tree, hostRegistry, optionsArg = {}) {
       ...topLevelCallArgumentFunctionExpressionBindings.map((binding) => [binding.functionExpressionNode, binding.symbolName]),
       ...topLevelForEachArrowFunctionBindings.map((binding) => [binding.arrowFunctionNode, binding.symbolName])
     ]),
-    _visibleVariableBindingsCache: new Map(),
-    _staticModelCache: new Map(),
-    _staticModelNullSentinel: Symbol('static-model-null'),
+    _visibleVariableBindingsCache: sharedCaches._visibleVariableBindingsCache,
+    _staticModelCache: sharedCaches._staticModelCache,
+    _staticModelSelfCache: sharedCaches._staticModelSelfCache,
+    _staticModelNullSentinel: sharedCaches._staticModelNullSentinel,
+    _fnReturnScanCache: sharedCaches._fnReturnScanCache,
     hasLambdaCapturePayload,
     functionReturnTypes,
     callableParameterTypesByNode
@@ -35234,10 +35635,19 @@ function findEnclosingFunctionArgumentsInfoAtNode(node, compileContext) {
   return null;
 }
 
+const CALLABLE_PARAM_ARITIES_CACHE = new Map();
+
 function extractCallableParameterArities(functionNode) {
+  if (functionNode && CALLABLE_PARAM_ARITIES_CACHE.has(functionNode)) {
+    return CALLABLE_PARAM_ARITIES_CACHE.get(functionNode);
+  }
   const arities = new Map();
   const parameterNames = new Set(extractCallableParameterNames(functionNode));
   if (parameterNames.size === 0) {
+    if (functionNode) {
+      if (CALLABLE_PARAM_ARITIES_CACHE.size > 16384) CALLABLE_PARAM_ARITIES_CACHE.clear();
+      CALLABLE_PARAM_ARITIES_CACHE.set(functionNode, arities);
+    }
     return arities;
   }
 
@@ -35254,27 +35664,45 @@ function extractCallableParameterArities(functionNode) {
       return;
     }
 
-    if (node.name === 'callExpression') {
-      const children = node.children || [];
-      const memberExprNode = children.find((child) => child && child.kind === 'nonterminal' && child.name === 'memberExpression');
-      const argsNode = children.find((child) => child && child.kind === 'nonterminal' && child.name === 'arguments');
+    const children = node.children;
+    if (node.name === 'callExpression' && Array.isArray(children)) {
+      let memberExprNode = null;
+      let argsNode = null;
+      for (let i = 0; i < children.length; i += 1) {
+        const child = children[i];
+        if (!child || child.kind !== 'nonterminal') continue;
+        if (!memberExprNode && child.name === 'memberExpression') memberExprNode = child;
+        else if (!argsNode && child.name === 'arguments') argsNode = child;
+      }
       const pathSegments = memberExprNode ? extractPathFromMemberExpression(memberExprNode) : null;
       if (Array.isArray(pathSegments) && pathSegments.length === 1 && parameterNames.has(pathSegments[0])) {
-        const argListNode = argsNode
-          ? (argsNode.children || []).find((child) => child && child.kind === 'nonterminal' && child.name === 'argumentList')
-          : null;
+        let argListNode = null;
+        const argCh = argsNode && argsNode.children;
+        if (Array.isArray(argCh)) {
+          for (let j = 0; j < argCh.length; j += 1) {
+            const c = argCh[j];
+            if (c && c.kind === 'nonterminal' && c.name === 'argumentList') { argListNode = c; break; }
+          }
+        }
         arities.set(pathSegments[0], collectArgumentExpressions(argListNode).length);
       }
     }
 
-    for (const child of (node.children || [])) {
-      if (child && child.kind === 'nonterminal') {
-        visit(child);
+    if (Array.isArray(children)) {
+      for (let i = 0; i < children.length; i += 1) {
+        const child = children[i];
+        if (child && child.kind === 'nonterminal') {
+          visit(child);
+        }
       }
     }
   }
 
   visit(functionNode);
+  if (functionNode) {
+    if (CALLABLE_PARAM_ARITIES_CACHE.size > 16384) CALLABLE_PARAM_ARITIES_CACHE.clear();
+    CALLABLE_PARAM_ARITIES_CACHE.set(functionNode, arities);
+  }
   return arities;
 }
 
@@ -35948,8 +36376,8 @@ function collectFunctionBodyStatementNodes(a0) { return getTypeInference().colle
 function collectReturnExpressionNodesFromStatement(a0, a1) { return getTypeInference().collectReturnExpressionNodesFromStatement(a0, a1); }
 function inferReturnExpressionCppType(a0, a1) { return getTypeInference().inferReturnExpressionCppType(a0, a1); }
 function inferFunctionReturnCppType(a0, a1) { return getTypeInference().inferFunctionReturnCppType(a0, a1); }
-function inferTopLevelFunctionReturnTypes(a0) { return getTypeInference().inferTopLevelFunctionReturnTypes(a0); }
-function refineFunctionReturnTypesWithParameterInfo(a0, a1, a2) { return getTypeInference().refineFunctionReturnTypesWithParameterInfo(a0, a1, a2); }
+function inferTopLevelFunctionReturnTypes(a0, a1) { return getTypeInference().inferTopLevelFunctionReturnTypes(a0, a1); }
+function refineFunctionReturnTypesWithParameterInfo(a0, a1, a2, a3) { return getTypeInference().refineFunctionReturnTypesWithParameterInfo(a0, a1, a2, a3); }
 function refineFunctionReturnTypesWithLoweredExpressions(a0, a1) { return getTypeInference().refineFunctionReturnTypesWithLoweredExpressions(a0, a1); }
 
 function collectArgumentExpressions(argListNode) {

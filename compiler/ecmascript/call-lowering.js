@@ -3,6 +3,13 @@
 let _clDeps = null;
 function _cl() { return _clDeps; }
 
+const STATIC_LOCAL_METHOD_NAMES = new Set([
+  'padStart', 'padEnd', 'map', 'filter', 'some', 'every', 'find', 'findIndex', 'reduce', 'reduceRight', 'includes'
+]);
+const DYNAMIC_ARRAY_HOFS = new Set([
+  'forEach', 'map', 'filter', 'reduce', 'reduceRight', 'find', 'findIndex', 'some', 'every'
+]);
+
 function isSideEffectFreeInlineArgument(node) {
   if (!node || node.kind !== 'nonterminal') {
     return false;
@@ -485,16 +492,13 @@ function lowerCallExpressionValue(node, compileContext) {
   // stay inside the generated runtime. Restrict this to methods implemented by
   // the static evaluator: resolving arbitrary calls here is both unsound and
   // unnecessarily expensive for host APIs such as Reflect.set.
-  const staticLocalMethodNames = new Set([
-    'padStart', 'padEnd', 'map', 'filter', 'some', 'every', 'find', 'findIndex', 'reduce', 'reduceRight', 'includes'
-  ]);
   const hasDynamicClosureArg = Boolean(
     compileContext
     && compileContext.closurePlan
     && compileContext.closurePlan.orderedClosures.length > 0
     && argExprs.some((a) => _cl().findFirstNonterminal(a, 'arrowFunction') || _cl().findFirstNonterminal(a, 'functionExpression'))
   );
-  if (staticLocalMethodNames.has(directPropertyName) && !hasDynamicClosureArg) {
+  if (STATIC_LOCAL_METHOD_NAMES.has(directPropertyName) && !hasDynamicClosureArg) {
     const staticCallModel = _cl().resolveStaticModelFromExpression(node, node, compileContext);
     const loweredStaticCall = _cl().lowerStaticModelToRuntimeExpression(staticCallModel);
     if (loweredStaticCall !== null) {
@@ -1155,9 +1159,6 @@ function lowerCallExpressionValue(node, compileContext) {
     }
   }
 
-  const DYNAMIC_ARRAY_HOFS = new Set([
-    'forEach', 'map', 'filter', 'reduce', 'reduceRight', 'find', 'findIndex', 'some', 'every'
-  ]);
   if (!loweredCall && baseExpressionNode && directPropertyName && DYNAMIC_ARRAY_HOFS.has(directPropertyName) && argExprs.length >= 1) {
     const baseHead = Array.isArray(pathSegments) && pathSegments.length > 0 ? pathSegments[0] : null;
     if (!['Promise', 'Object', 'Reflect', 'Math', 'JSON', 'console', 'Atomics'].includes(baseHead)) {

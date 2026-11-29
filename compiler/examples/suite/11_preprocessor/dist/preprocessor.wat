@@ -23,17 +23,17 @@
   (global $__frame_ptr (mut i32) (i32.const 0))
 
   ;; global __stack_ptr
-  (global $__stack_ptr (mut i32) (i32.const 1024))
+  (global $__stack_ptr (mut i32) (i32.const 1184))
 
-  (data (i32.const 16) "PASS %s\0a\00")
-  (data (i32.const 28) "object_like_sum\00")
-  (data (i32.const 44) "function_like_add\00")
-  (data (i32.const 64) "nested_macro_mul\00")
-  (data (i32.const 84) "token_paste\00")
-  (data (i32.const 96) "defined_if\00")
-  (data (i32.const 108) "PASS stringification_raw\0a\00")
-  (data (i32.const 136) "PASS object_like_string\0a\00")
-  (data (i32.const 164) "ALL PASS\0a\00")
+  (data (i32.const 1024) "PASS %s\0a\00")
+  (data (i32.const 1036) "object_like_sum\00")
+  (data (i32.const 1052) "function_like_add\00")
+  (data (i32.const 1072) "nested_macro_mul\00")
+  (data (i32.const 1092) "token_paste\00")
+  (data (i32.const 1104) "defined_if\00")
+  (data (i32.const 1116) "PASS stringification_raw\0a\00")
+  (data (i32.const 1144) "PASS object_like_string\0a\00")
+  (data (i32.const 1172) "ALL PASS\0a\00")
 
   (elem (table $fn_table) (i32.const 0) func $main)
 
@@ -51,21 +51,9 @@
     local.set $squared_value
     i32.const 22
     local.set $local_var
-    i32.const 16
+    i32.const 1024
     f64.convert_i32_s
-    i32.const 28
-    f64.convert_i32_s
-    f64.const 0
-    f64.const 0
-    f64.const 0
-    f64.const 0
-    f64.const 0
-    f64.const 0
-    call $imp_printf
-    drop
-    i32.const 16
-    f64.convert_i32_s
-    i32.const 44
+    i32.const 1036
     f64.convert_i32_s
     f64.const 0
     f64.const 0
@@ -75,21 +63,9 @@
     f64.const 0
     call $imp_printf
     drop
-    i32.const 16
+    i32.const 1024
     f64.convert_i32_s
-    i32.const 64
-    f64.convert_i32_s
-    f64.const 0
-    f64.const 0
-    f64.const 0
-    f64.const 0
-    f64.const 0
-    f64.const 0
-    call $imp_printf
-    drop
-    i32.const 16
-    f64.convert_i32_s
-    i32.const 84
+    i32.const 1052
     f64.convert_i32_s
     f64.const 0
     f64.const 0
@@ -99,9 +75,9 @@
     f64.const 0
     call $imp_printf
     drop
-    i32.const 16
+    i32.const 1024
     f64.convert_i32_s
-    i32.const 96
+    i32.const 1072
     f64.convert_i32_s
     f64.const 0
     f64.const 0
@@ -111,9 +87,10 @@
     f64.const 0
     call $imp_printf
     drop
-    i32.const 108
+    i32.const 1024
     f64.convert_i32_s
-    f64.const 0
+    i32.const 1092
+    f64.convert_i32_s
     f64.const 0
     f64.const 0
     f64.const 0
@@ -122,7 +99,19 @@
     f64.const 0
     call $imp_printf
     drop
-    i32.const 136
+    i32.const 1024
+    f64.convert_i32_s
+    i32.const 1104
+    f64.convert_i32_s
+    f64.const 0
+    f64.const 0
+    f64.const 0
+    f64.const 0
+    f64.const 0
+    f64.const 0
+    call $imp_printf
+    drop
+    i32.const 1116
     f64.convert_i32_s
     f64.const 0
     f64.const 0
@@ -133,7 +122,18 @@
     f64.const 0
     call $imp_printf
     drop
-    i32.const 164
+    i32.const 1144
+    f64.convert_i32_s
+    f64.const 0
+    f64.const 0
+    f64.const 0
+    f64.const 0
+    f64.const 0
+    f64.const 0
+    f64.const 0
+    call $imp_printf
+    drop
+    i32.const 1172
     f64.convert_i32_s
     f64.const 0
     f64.const 0

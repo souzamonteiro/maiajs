@@ -23,11 +23,11 @@
   (global $__frame_ptr (mut i32) (i32.const 0))
 
   ;; global __stack_ptr
-  (global $__stack_ptr (mut i32) (i32.const 1024))
+  (global $__stack_ptr (mut i32) (i32.const 1088))
 
-  (data (i32.const 16) "PASS tmax_int_r\0a\00")
-  (data (i32.const 36) "PASS tmax_int_l\0a\00")
-  (data (i32.const 56) "ALL PASS\0a\00")
+  (data (i32.const 1024) "PASS tmax_int_r\0a\00")
+  (data (i32.const 1044) "PASS tmax_int_l\0a\00")
+  (data (i32.const 1064) "ALL PASS\0a\00")
 
   (elem (table $fn_table) (i32.const 0) func $tmax__N1TN1T $main)
 
@@ -58,7 +58,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 16
+      i32.const 1024
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -78,7 +78,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 36
+      i32.const 1044
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -90,7 +90,7 @@
       call $imp_printf
       drop
     end
-    i32.const 56
+    i32.const 1064
     f64.convert_i32_s
     f64.const 0
     f64.const 0

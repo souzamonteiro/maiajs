@@ -36,44 +36,90 @@ function staticModelKey(model) {
   return `${kind}:${String(model.value)}`;
 }
 
-function resolveStaticModelFromExpression(expressionNode, targetNode, compileContext, seenBindings = new Set()) {
-  if (!expressionNode || expressionNode.kind !== 'nonterminal') {
-    return null;
+function isAsciiIdentifierName(text) {
+  if (!text || typeof text !== 'string') return false;
+  const len = text.length;
+  if (len === 0) return false;
+  const c0 = text.charCodeAt(0);
+  if (!((c0 >= 65 && c0 <= 90) || (c0 >= 97 && c0 <= 122) || c0 === 95 || c0 === 36)) {
+    return false;
   }
+  for (let i = 1; i < len; i += 1) {
+    const c = text.charCodeAt(i);
+    if (!((c >= 65 && c <= 90) || (c >= 97 && c <= 122) || (c >= 48 && c <= 57) || c === 95 || c === 36)) {
+      return false;
+    }
+  }
+  return true;
+}
 
-  let containsUpdateOperator = false;
-  _sm().walk(expressionNode, (candidate) => {
-    if (containsUpdateOperator || !candidate || candidate.kind !== 'terminal') {
-      return;
+function hasUpdateOperator(node) {
+  if (!node || typeof node !== 'object') {
+    return false;
+  }
+  if (node.kind === 'terminal') {
+    return node.token === 'TOKEN__2B__2B_' || node.token === 'TOKEN__2D__2D_';
+  }
+  const children = node.children;
+  if (Array.isArray(children)) {
+    for (let i = 0; i < children.length; i += 1) {
+      if (hasUpdateOperator(children[i])) {
+        return true;
+      }
     }
-    if (candidate.token === 'TOKEN__2B__2B_' || candidate.token === 'TOKEN__2D__2D_') {
-      containsUpdateOperator = true;
-    }
-  });
-  if (containsUpdateOperator) {
+  }
+  return false;
+}
+
+function resolveStaticModelFromExpression(expressionNode, targetNode, compileContext, seenBindings = null) {
+  if (!expressionNode || expressionNode.kind !== 'nonterminal') {
     return null;
   }
 
   const canUseCache = compileContext
     && compileContext._staticModelCache
     && targetNode
-    && seenBindings
-    && seenBindings.size === 0;
+    && (!seenBindings || seenBindings.size === 0)
+    && (!compileContext.inlineIdentifierStaticModels || compileContext.inlineIdentifierStaticModels.size === 0);
+  const isSelfTarget = targetNode === expressionNode;
   if (canUseCache) {
-    const perTargetCache = compileContext._staticModelCache.get(targetNode);
-    if (perTargetCache && perTargetCache.has(expressionNode)) {
-      const cached = perTargetCache.get(expressionNode);
-      return cached === compileContext._staticModelNullSentinel ? null : cached;
+    if (isSelfTarget) {
+      const selfCache = compileContext._staticModelSelfCache;
+      if (selfCache && selfCache.has(expressionNode)) {
+        const cached = selfCache.get(expressionNode);
+        return cached === compileContext._staticModelNullSentinel ? null : cached;
+      }
+    } else {
+      const perTargetCache = compileContext._staticModelCache.get(targetNode);
+      if (perTargetCache && perTargetCache.has(expressionNode)) {
+        const cached = perTargetCache.get(expressionNode);
+        return cached === compileContext._staticModelNullSentinel ? null : cached;
+      }
     }
   }
+
+  if (hasUpdateOperator(expressionNode)) {
+    return null;
+  }
+
   const finish = (model) => {
     if (canUseCache) {
-      let perTargetCache = compileContext._staticModelCache.get(targetNode);
-      if (!perTargetCache) {
-        perTargetCache = new Map();
-        compileContext._staticModelCache.set(targetNode, perTargetCache);
+      const stored = model === null ? compileContext._staticModelNullSentinel : model;
+      if (isSelfTarget) {
+        let selfCache = compileContext._staticModelSelfCache;
+        if (!selfCache) {
+          selfCache = new Map();
+          compileContext._staticModelSelfCache = selfCache;
+        }
+        selfCache.set(expressionNode, stored);
+      } else {
+        let perTargetCache = compileContext._staticModelCache.get(targetNode);
+        if (!perTargetCache) {
+          perTargetCache = new Map();
+          compileContext._staticModelCache.set(targetNode, perTargetCache);
+        }
+        perTargetCache.set(expressionNode, stored);
       }
-      perTargetCache.set(expressionNode, model === null ? compileContext._staticModelNullSentinel : model);
     }
     return model;
   };
@@ -84,7 +130,7 @@ function resolveStaticModelFromExpression(expressionNode, targetNode, compileCon
   }
 
   const flattenedExpression = _sm().flattenNodeText(expressionNode);
-  if (new RegExp("^[A-Za-z_$][A-Za-z0-9_$]*$").test(flattenedExpression)) {
+  if (isAsciiIdentifierName(flattenedExpression)) {
     const identifierName = flattenedExpression;
     const inlineStaticModel = compileContext
       && compileContext.inlineIdentifierStaticModels
@@ -92,18 +138,19 @@ function resolveStaticModelFromExpression(expressionNode, targetNode, compileCon
     if (inlineStaticModel) {
       return finish(inlineStaticModel);
     }
-    if (!seenBindings.has(identifierName)) {
+    if (!seenBindings || !seenBindings.has(identifierName)) {
       const visibleBindings = _sm().collectVisibleVariableBindingsAtNode(targetNode, compileContext);
       const bindingInfo = visibleBindings.get(identifierName) || null;
       if (bindingInfo && bindingInfo.kind === 'initializer' && bindingInfo.expressionNode) {
-        seenBindings.add(identifierName);
+        const nextSeen = seenBindings || new Set();
+        nextSeen.add(identifierName);
         const sourceModel = resolveStaticModelFromExpression(
           bindingInfo.expressionNode,
           targetNode,
           compileContext,
-          seenBindings
+          nextSeen
         );
-        seenBindings.delete(identifierName);
+        nextSeen.delete(identifierName);
         if (bindingInfo.staticProjection && bindingInfo.staticProjection.kind === 'array-index'
           && sourceModel && sourceModel.kind === 'array' && Array.isArray(sourceModel.values)) {
           const projected = sourceModel.values[bindingInfo.staticProjection.index] || null;
@@ -226,7 +273,7 @@ function resolveStaticModelFromExpression(expressionNode, targetNode, compileCon
 
   if (current.name === 'identifier') {
     const identifierName = _sm().findFirstIdentifierValue(current);
-    if (!identifierName || seenBindings.has(identifierName)) {
+    if (!identifierName || (seenBindings && seenBindings.has(identifierName))) {
       return finish(null);
     }
     const visibleBindings = _sm().collectVisibleVariableBindingsAtNode(targetNode, compileContext);
@@ -236,14 +283,15 @@ function resolveStaticModelFromExpression(expressionNode, targetNode, compileCon
       if (!initializerExpr || initializerExpr === current) {
         return finish(null);
       }
-      seenBindings.add(identifierName);
+      const nextSeen = seenBindings || new Set();
+      nextSeen.add(identifierName);
       const resolvedInitializer = resolveStaticModelFromExpression(
         initializerExpr,
         targetNode,
         compileContext,
-        seenBindings
+        nextSeen
       );
-      seenBindings.delete(identifierName);
+      nextSeen.delete(identifierName);
       return finish(resolvedInitializer);
     }
     if (bindingInfo.kind === 'catch-param') {
@@ -255,9 +303,10 @@ function resolveStaticModelFromExpression(expressionNode, targetNode, compileCon
     if (!bindingInfo.expressionNode) {
       return finish(null);
     }
-    seenBindings.add(identifierName);
-    const resolved = resolveStaticModelFromExpression(bindingInfo.expressionNode, targetNode, compileContext, seenBindings);
-    seenBindings.delete(identifierName);
+    const nextSeen = seenBindings || new Set();
+    nextSeen.add(identifierName);
+    const resolved = resolveStaticModelFromExpression(bindingInfo.expressionNode, targetNode, compileContext, nextSeen);
+    nextSeen.delete(identifierName);
     return finish(resolved);
   }
 
@@ -1251,9 +1300,59 @@ function resolveCallableNodeFromExpression(expressionNode, compileContext) {
   return null;
 }
 
+function isQuotedStringLiteralText(text) {
+  const len = text ? text.length : 0;
+  if (len < 2) return false;
+  const quote = text.charCodeAt(0);
+  if (quote !== 39 && quote !== 34) return false;
+  if (text.charCodeAt(len - 1) !== quote) return false;
+  for (let i = 1; i < len - 1; i += 1) {
+    const c = text.charCodeAt(i);
+    if (c === 92) {
+      if (i + 1 >= len - 1) return false;
+      i += 1;
+      continue;
+    }
+    if (c === quote) return false;
+  }
+  return true;
+}
+
+function isSimpleDecimalNumberText(text) {
+  const len = text ? text.length : 0;
+  if (len === 0) return false;
+  let i = 0;
+  if (text.charCodeAt(0) === 45) {
+    i = 1;
+    if (len === 1) return false;
+  }
+  let sawDigitBeforeDot = false;
+  while (i < len) {
+    const c = text.charCodeAt(i);
+    if (c >= 48 && c <= 57) {
+      sawDigitBeforeDot = true;
+      i += 1;
+    } else {
+      break;
+    }
+  }
+  if (!sawDigitBeforeDot) return false;
+  if (i === len) return true;
+  if (text.charCodeAt(i) !== 46) return false;
+  i += 1;
+  if (i >= len) return false;
+  while (i < len) {
+    const c = text.charCodeAt(i);
+    if (c < 48 || c > 57) return false;
+    i += 1;
+  }
+  return true;
+}
+
 function resolveFlatStaticPrimitiveModel(expressionNode) {
   const flattenedText = _sm().flattenNodeText(expressionNode, 4096);
-  if (new RegExp("^(?:'(?:\\\\.|[^'\\\\])*'|\"(?:\\\\.|[^\"\\\\])*\")$").test(flattenedText)) {
+  const c0 = flattenedText.length > 0 ? flattenedText.charCodeAt(0) : 0;
+  if ((c0 === 39 || c0 === 34) && isQuotedStringLiteralText(flattenedText)) {
     let rawLiteralText = flattenedText;
     let stringTerminal = null;
     _sm().walk(expressionNode, (n) => {
@@ -1294,7 +1393,7 @@ function resolveFlatStaticPrimitiveModel(expressionNode) {
     }
     return { kind: 'string', value: decoded };
   }
-  if (/^-?\d+(\.\d+)?$/.test(flattenedText)) {
+  if (((c0 >= 48 && c0 <= 57) || c0 === 45) && isSimpleDecimalNumberText(flattenedText)) {
     return makeStaticNumberModel(flattenedText);
   }
   if (flattenedText === 'true' || flattenedText === 'false') {

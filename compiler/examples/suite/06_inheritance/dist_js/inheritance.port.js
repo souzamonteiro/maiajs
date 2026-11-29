@@ -2365,7 +2365,7 @@ const _buildHostEnv = // Auto-generated host env – do not edit manually
     "__malloc": (p0) => __malloc(p0),
     "__free": (p0) => __free(p0),
     "__console__log": (p0) => { const text = String(readCString(p0)); __hostWrite(text + '\n'); return undefined; },
-    "__rect__area": () => { const target = __resolveHost(["rect","area"]); if (typeof target.fn !== 'function') return undefined; const result = target.fn.call(target.thisValue); return (result && typeof result.then === 'function' ? result : undefined); },
+    "__rect__area": () => { const target = __resolveHost(["rect","area"]); if (typeof target.fn !== 'function') return 0; const result = target.fn.call(target.thisValue); return (result ?? 0); },
     "__new__Rectangle": () => { const target = __resolveHost(["Rectangle"]); if (typeof target.fn !== 'function') return undefined; const result = new target.fn(); return undefined; },
   };
 });

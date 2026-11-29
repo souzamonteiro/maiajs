@@ -1754,17 +1754,29 @@ function lowerExpressionValue(node, compileContext) {
         return '0';
       }
       let result = `${isThisMember ? segments[0] : _el().lowerIdentifierValue(segments[0], compileContext)}`;
+      let curClass = isThisMember ? _el().findEnclosingClassNameAtNode(node, compileContext) : null;
       for (let i = 1; i < segments.length; i++) {
         if (i === 1) {
           result = `${result}${isThisMember ? '->' : '.'}${segments[i]}`;
+          if (curClass && compileContext && compileContext.classFieldTypes) {
+            curClass = compileContext.classFieldTypes.get(`${curClass}.${segments[1]}`) || null;
+          } else {
+            curClass = null;
+          }
+        } else if (isThisMember && curClass && compileContext && compileContext.topLevelClassNames && compileContext.topLevelClassNames.has(curClass) && compileContext.classFieldsByName && compileContext.classFieldsByName.has(curClass) && compileContext.classFieldsByName.get(curClass).has(segments[i])) {
+          result = `((${curClass}*)(${result}))->${_el().sanitizeCppIdentifier(segments[i])}`;
+          curClass = (compileContext.classFieldTypes && compileContext.classFieldTypes.get(`${curClass}.${segments[i]}`)) || null;
         } else if (segments[i] === 'length') {
           if (compileContext) compileContext.runtimeFallbackHelpersUsed = true;
           result = `__maia_runtime_value_length((void*)(${result}))`;
+          curClass = null;
         } else if (isThisMember) {
           if (compileContext) compileContext.runtimeFallbackHelpersUsed = true;
           result = `__maia_runtime_value_get_property((void*)(${result}), (void*)${_el().staticStringLiteralCpp(segments[i])})`;
+          curClass = null;
         } else {
           result = `${result}.${segments[i]}`;
+          curClass = null;
         }
       }
       return result;

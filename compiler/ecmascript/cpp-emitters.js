@@ -632,6 +632,7 @@ function collectClassMetadataForContext(tree, compileContext) {
   if (!compileContext) return;
   if (!compileContext.classMethodParams) compileContext.classMethodParams = new Map();
   if (!compileContext.classMethodsByName) compileContext.classMethodsByName = new Map();
+  if (!compileContext.classFieldsByName) compileContext.classFieldsByName = new Map();
   if (!compileContext.classFieldTypes) compileContext.classFieldTypes = new Map();
 
   const classDeclarations = _ce().collectTopLevelClassDeclarations(tree);
@@ -688,6 +689,9 @@ function collectClassMetadataForContext(tree, compileContext) {
         const lhsMember = _ce().findFirstNonterminal(lhs, 'memberExpression') || lhs;
         const lhsSegs = _ce().extractPathFromMemberExpression(lhsMember, null);
         if (lhsSegs && lhsSegs.length === 2 && lhsSegs[0] === 'this') {
+          let fSet = compileContext.classFieldsByName.get(className);
+          if (!fSet) { fSet = new Set(); compileContext.classFieldsByName.set(className, fSet); }
+          fSet.add(lhsSegs[1]);
           const newExpr = _ce().findFirstNonterminal(rhs, 'newExpression');
           const info = newExpr ? _ce().extractDirectNewClassInfo(newExpr, compileContext) : null;
           if (info && info.className) {

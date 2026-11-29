@@ -545,6 +545,89 @@ function getLambdaBindingStateAtCallNode(callNode, pathSegments, compileContext)
   return visibleStates.get(pathSegments[0]) || null;
 }
 
+function extractRootBindingNameFromExpressionNode(expressionNode) {
+  if (!expressionNode || expressionNode.kind !== 'nonterminal') {
+    return null;
+  }
+  const directIdentifier = expressionNode.name === 'identifier'
+    ? findFirstIdentifierValue(expressionNode)
+    : null;
+  if (directIdentifier) {
+    return directIdentifier;
+  }
+  const memberExprNode = expressionNode.name === 'memberExpression'
+    ? expressionNode
+    : findFirstNonterminal(expressionNode, 'memberExpression');
+  if (memberExprNode) {
+    const pathSegments = extractPathFromMemberExpression(memberExprNode, null);
+    if (Array.isArray(pathSegments) && pathSegments.length > 0) {
+      return pathSegments[0];
+    }
+  }
+  return findFirstIdentifierValue(expressionNode) || null;
+}
+
+function collectMutatedBindingNamesFromExpression(expressionNode) {
+  const mutatedNames = new Set();
+  if (!expressionNode || expressionNode.kind !== 'nonterminal') {
+    return mutatedNames;
+  }
+
+  const assignmentExpressionNode = expressionNode.name === 'assignmentExpression'
+    ? expressionNode
+    : findFirstNonterminal(expressionNode, 'assignmentExpression');
+  if (assignmentExpressionNode) {
+    const assignmentChildren = assignmentExpressionNode.children || [];
+    if (assignmentChildren.length === 3) {
+      const lhsIdentifier = lowerIdentifierFromLeftHandSideExpression(assignmentChildren[0], null);
+      let operatorToken = (assignmentChildren[1] && assignmentChildren[1].children || []).find(
+        (child) => child && child.kind === 'terminal'
+      ) || null;
+      if (!operatorToken && assignmentChildren[1]) {
+        walk(assignmentChildren[1], (child) => {
+          if (!operatorToken && child && child.kind === 'terminal') {
+            operatorToken = child;
+          }
+        });
+      }
+      const operatorValue = String(operatorToken && operatorToken.value || '').trim();
+      if (lhsIdentifier && lhsIdentifier.includes('.')) {
+        mutatedNames.add(lhsIdentifier.split('.')[0]);
+      } else if (lhsIdentifier && operatorValue && operatorValue !== '=') {
+        mutatedNames.add(lhsIdentifier);
+      }
+    }
+  }
+
+  const callExpressionNode = extractDirectCallExpressionNode(expressionNode);
+  if (callExpressionNode) {
+    const { memberExprNode, argExprs } = extractCallExpressionMemberAndArgs(callExpressionNode);
+    const pathSegments = memberExprNode ? extractPathFromMemberExpression(memberExprNode, null) : null;
+    const pathLabel = Array.isArray(pathSegments) ? pathSegments.join('.') : '';
+    if ((pathLabel === 'Reflect.set' || pathLabel === 'Reflect.deleteProperty' || pathLabel === 'Object.defineProperty')
+      && argExprs.length >= 1) {
+      const targetName = extractRootBindingNameFromExpressionNode(argExprs[0]);
+      if (targetName) {
+        mutatedNames.add(targetName);
+      }
+    }
+    if (pathLabel === 'Object.assign' && argExprs.length >= 1) {
+      const targetName = extractRootBindingNameFromExpressionNode(argExprs[0]);
+      if (targetName) {
+        mutatedNames.add(targetName);
+      }
+    }
+    const lastSeg = Array.isArray(pathSegments) && pathSegments.length >= 2 ? pathSegments[pathSegments.length - 1] : null;
+    if (lastSeg && (lastSeg === 'push' || lastSeg === 'pop' || lastSeg === 'shift' || lastSeg === 'unshift'
+      || lastSeg === 'splice' || lastSeg === 'reverse' || lastSeg === 'sort' || lastSeg === 'fill'
+      || lastSeg === 'copyWithin' || lastSeg === 'set' || lastSeg === 'add' || lastSeg === 'delete' || lastSeg === 'clear')) {
+      mutatedNames.add(pathSegments[0]);
+    }
+  }
+
+  return mutatedNames;
+}
+
 function collectVisibleVariableBindingsAtNode(targetNode, compileContext) {
   const bindings = new Map();
   if (!compileContext || !compileContext.tree || !targetNode) {
@@ -554,93 +637,28 @@ function collectVisibleVariableBindingsAtNode(targetNode, compileContext) {
     return compileContext._visibleVariableBindingsCache.get(targetNode);
   }
 
-  function extractRootBindingNameFromExpressionNode(expressionNode) {
-    if (!expressionNode || expressionNode.kind !== 'nonterminal') {
-      return null;
-    }
-    const directIdentifier = expressionNode.name === 'identifier'
-      ? findFirstIdentifierValue(expressionNode)
-      : null;
-    if (directIdentifier) {
-      return directIdentifier;
-    }
-    const memberExprNode = expressionNode.name === 'memberExpression'
-      ? expressionNode
-      : findFirstNonterminal(expressionNode, 'memberExpression');
-    if (memberExprNode) {
-      const pathSegments = extractPathFromMemberExpression(memberExprNode, null);
-      if (Array.isArray(pathSegments) && pathSegments.length > 0) {
-        return pathSegments[0];
-      }
-    }
-    return findFirstIdentifierValue(expressionNode) || null;
-  }
-
-  function collectMutatedBindingNamesFromExpression(expressionNode) {
-    const mutatedNames = new Set();
-    if (!expressionNode || expressionNode.kind !== 'nonterminal') {
-      return mutatedNames;
-    }
-
-    const assignmentExpressionNode = expressionNode.name === 'assignmentExpression'
-      ? expressionNode
-      : findFirstNonterminal(expressionNode, 'assignmentExpression');
-    if (assignmentExpressionNode) {
-      const assignmentChildren = assignmentExpressionNode.children || [];
-      if (assignmentChildren.length === 3) {
-        const lhsIdentifier = lowerIdentifierFromLeftHandSideExpression(assignmentChildren[0], null);
-        let operatorToken = (assignmentChildren[1] && assignmentChildren[1].children || []).find(
-          (child) => child && child.kind === 'terminal'
-        ) || null;
-        if (!operatorToken && assignmentChildren[1]) {
-          walk(assignmentChildren[1], (child) => {
-            if (!operatorToken && child && child.kind === 'terminal') {
-              operatorToken = child;
-            }
-          });
-        }
-        const operatorValue = String(operatorToken && operatorToken.value || '').trim();
-        if (lhsIdentifier && lhsIdentifier.includes('.')) {
-          mutatedNames.add(lhsIdentifier.split('.')[0]);
-        } else if (lhsIdentifier && operatorValue && operatorValue !== '=') {
-          mutatedNames.add(lhsIdentifier);
-        }
-      }
-    }
-
-    const callExpressionNode = extractDirectCallExpressionNode(expressionNode);
-    if (callExpressionNode) {
-      const { memberExprNode, argExprs } = extractCallExpressionMemberAndArgs(callExpressionNode);
-      const pathSegments = memberExprNode ? extractPathFromMemberExpression(memberExprNode, null) : null;
-      const pathLabel = Array.isArray(pathSegments) ? pathSegments.join('.') : '';
-      if ((pathLabel === 'Reflect.set' || pathLabel === 'Reflect.deleteProperty' || pathLabel === 'Object.defineProperty')
-        && argExprs.length >= 1) {
-        const targetName = extractRootBindingNameFromExpressionNode(argExprs[0]);
-        if (targetName) {
-          mutatedNames.add(targetName);
-        }
-      }
-      if (pathLabel === 'Object.assign' && argExprs.length >= 1) {
-        const targetName = extractRootBindingNameFromExpressionNode(argExprs[0]);
-        if (targetName) {
-          mutatedNames.add(targetName);
-        }
-      }
-      const lastSeg = Array.isArray(pathSegments) && pathSegments.length >= 2 ? pathSegments[pathSegments.length - 1] : null;
-      if (lastSeg && (lastSeg === 'push' || lastSeg === 'pop' || lastSeg === 'shift' || lastSeg === 'unshift'
-        || lastSeg === 'splice' || lastSeg === 'reverse' || lastSeg === 'sort' || lastSeg === 'fill'
-        || lastSeg === 'copyWithin' || lastSeg === 'set' || lastSeg === 'add' || lastSeg === 'delete' || lastSeg === 'clear')) {
-        mutatedNames.add(pathSegments[0]);
-      }
-    }
-
-    return mutatedNames;
-  }
-
   const path = findNodePath(compileContext.tree, targetNode);
+  let scopeCacheKey = targetNode;
+  for (let pi = path.length - 1; pi >= 0; pi -= 1) {
+    const pn = path[pi];
+    if (!pn || pn.kind !== 'nonterminal') continue;
+    if (pn.name === 'statement' || pn.name === 'block' || pn.name === 'functionBody'
+      || pn.name === 'asyncFunctionBody' || pn.name === 'arrowFunction'
+      || pn.name === 'asyncArrowFunction' || pn.name === 'functionExpression') {
+      scopeCacheKey = pn;
+      break;
+    }
+  }
+  if (scopeCacheKey !== targetNode && compileContext._visibleVariableBindingsCache && compileContext._visibleVariableBindingsCache.has(scopeCacheKey)) {
+    const sharedBindings = compileContext._visibleVariableBindingsCache.get(scopeCacheKey);
+    compileContext._visibleVariableBindingsCache.set(targetNode, sharedBindings);
+    return sharedBindings;
+  }
+
   const scopeContainers = [compileContext.tree];
 
-  for (const node of path) {
+  for (let pi = 0; pi < path.length; pi += 1) {
+    const node = path[pi];
     if (!node || node === compileContext.tree || node.kind !== 'nonterminal') {
       continue;
     }
@@ -861,6 +879,9 @@ function collectVisibleVariableBindingsAtNode(targetNode, compileContext) {
   }
 
   if (compileContext._visibleVariableBindingsCache) {
+    if (scopeCacheKey !== targetNode) {
+      compileContext._visibleVariableBindingsCache.set(scopeCacheKey, bindings);
+    }
     compileContext._visibleVariableBindingsCache.set(targetNode, bindings);
   }
   return bindings;
@@ -1141,27 +1162,48 @@ function collectBindingNamesFromStatement(statementNode) {
   return names;
 }
 
+const SCOPE_STATEMENTS_CACHE = new Map();
+
 function extractStatementsFromScopeContainer(containerNode) {
   if (!containerNode || containerNode.kind !== 'nonterminal') {
     return [];
   }
+  const cached = SCOPE_STATEMENTS_CACHE.get(containerNode);
+  if (cached) {
+    return cached;
+  }
 
+  let result = [];
+  const children = containerNode.children || [];
   if (containerNode.name === 'functionBody' || containerNode.name === 'asyncFunctionBody') {
-    return (containerNode.children || [])
-      .filter((child) => child && child.kind === 'nonterminal' && child.name === 'sourceElement')
-      .map((sourceElement) => (sourceElement.children || []).find(
-        (child) => child && child.kind === 'nonterminal' && child.name === 'statement'
-      ))
-      .filter((v) => Boolean(v));
+    result = [];
+    for (let i = 0; i < children.length; i += 1) {
+      const child = children[i];
+      if (!child || child.kind !== 'nonterminal' || child.name !== 'sourceElement') {
+        continue;
+      }
+      const seChildren = child.children || [];
+      for (let j = 0; j < seChildren.length; j += 1) {
+        const stmt = seChildren[j];
+        if (stmt && stmt.kind === 'nonterminal' && stmt.name === 'statement') {
+          result.push(stmt);
+          break;
+        }
+      }
+    }
+  } else if (containerNode.name === 'block') {
+    result = [];
+    for (let i = 0; i < children.length; i += 1) {
+      const child = children[i];
+      if (child && child.kind === 'nonterminal' && child.name === 'statement') {
+        result.push(child);
+      }
+    }
   }
 
-  if (containerNode.name === 'block') {
-    return (containerNode.children || []).filter(
-      (child) => child && child.kind === 'nonterminal' && child.name === 'statement'
-    );
-  }
-
-  return [];
+  if (SCOPE_STATEMENTS_CACHE.size > 16384) SCOPE_STATEMENTS_CACHE.clear();
+  SCOPE_STATEMENTS_CACHE.set(containerNode, result);
+  return result;
 }
 
 function findBoundVariableInitializerExpressionAtNode(name, node, compileContext) {
@@ -1362,7 +1404,15 @@ function extractFormalParameterNamesFromNode(node) {
 function buildCompileContext(tree, hostRegistry, optionsArg = {}) {
   if (tree && tree.kind === '__never') { return null; }
   if (!hostRegistry) { hostRegistry = createHostRegistry(); }
-  const functionReturnTypes = profileStep("ctx.inferTopLevelFunctionReturnTypes", () => inferTopLevelFunctionReturnTypes(tree));
+  const sharedCaches = {
+    _visibleVariableBindingsCache: new Map(),
+    _stmtBindingsCache: new Map(),
+    _staticModelCache: new Map(),
+    _staticModelSelfCache: new Map(),
+    _staticModelNullSentinel: Symbol('static-model-null'),
+    _fnReturnScanCache: new Map()
+  };
+  const functionReturnTypes = profileStep("ctx.inferTopLevelFunctionReturnTypes", () => inferTopLevelFunctionReturnTypes(tree, sharedCaches));
   const lambdaStats = profileStep("ctx.collectLambdaSignatures", () => collectLambdaSignatures(tree));
   const topLevelArrowFunctionBindings = collectTopLevelArrowFunctionBindings(tree);
   const topLevelAssignedFunctionExpressionBindings = collectTopLevelAssignedFunctionExpressionBindings(tree);
@@ -1387,9 +1437,12 @@ function buildCompileContext(tree, hostRegistry, optionsArg = {}) {
 
   const baseCompileContext = {
     tree,
-    _visibleVariableBindingsCache: new Map(),
-    _staticModelCache: new Map(),
-    _staticModelNullSentinel: Symbol('static-model-null'),
+    _visibleVariableBindingsCache: sharedCaches._visibleVariableBindingsCache,
+    _stmtBindingsCache: sharedCaches._stmtBindingsCache,
+    _staticModelCache: sharedCaches._staticModelCache,
+    _staticModelSelfCache: sharedCaches._staticModelSelfCache,
+    _staticModelNullSentinel: sharedCaches._staticModelNullSentinel,
+    _fnReturnScanCache: sharedCaches._fnReturnScanCache,
     _inferExprTypeCache: new Map(),
     _inferExprTypeActive: new Set(),
     topLevelFunctionExpressionSymbols: new Map(
@@ -1404,13 +1457,14 @@ function buildCompileContext(tree, hostRegistry, optionsArg = {}) {
     functionReturnTypes
   };
   const callableParameterTypesByNode = profileStep("ctx.collectCallableParameterCppTypes", () => collectCallableParameterCppTypes(tree, baseCompileContext));
-  profileStep("ctx.refineFunctionReturnTypesWithParameterInfo", () => refineFunctionReturnTypesWithParameterInfo(tree, functionReturnTypes, callableParameterTypesByNode));
+  profileStep("ctx.refineFunctionReturnTypesWithParameterInfo", () => refineFunctionReturnTypesWithParameterInfo(tree, functionReturnTypes, callableParameterTypesByNode, sharedCaches));
 
   const compileContext = {
     tree,
     hostRegistry,
     strictLowering: Boolean(options.strictLowering),
     library: Boolean(options.library),
+    _stmtBindingsCache: sharedCaches._stmtBindingsCache,
     loweringWarnings: [],
     loweringWarningKeys: new Set(),
     localFunctionNames: collectTopLevelFunctionNames(tree),
@@ -1435,9 +1489,11 @@ function buildCompileContext(tree, hostRegistry, optionsArg = {}) {
       ...topLevelCallArgumentFunctionExpressionBindings.map((binding) => [binding.functionExpressionNode, binding.symbolName]),
       ...topLevelForEachArrowFunctionBindings.map((binding) => [binding.arrowFunctionNode, binding.symbolName])
     ]),
-    _visibleVariableBindingsCache: new Map(),
-    _staticModelCache: new Map(),
-    _staticModelNullSentinel: Symbol('static-model-null'),
+    _visibleVariableBindingsCache: sharedCaches._visibleVariableBindingsCache,
+    _staticModelCache: sharedCaches._staticModelCache,
+    _staticModelSelfCache: sharedCaches._staticModelSelfCache,
+    _staticModelNullSentinel: sharedCaches._staticModelNullSentinel,
+    _fnReturnScanCache: sharedCaches._fnReturnScanCache,
     hasLambdaCapturePayload,
     functionReturnTypes,
     callableParameterTypesByNode
@@ -1843,10 +1899,19 @@ function findEnclosingFunctionArgumentsInfoAtNode(node, compileContext) {
   return null;
 }
 
+const CALLABLE_PARAM_ARITIES_CACHE = new Map();
+
 function extractCallableParameterArities(functionNode) {
+  if (functionNode && CALLABLE_PARAM_ARITIES_CACHE.has(functionNode)) {
+    return CALLABLE_PARAM_ARITIES_CACHE.get(functionNode);
+  }
   const arities = new Map();
   const parameterNames = new Set(extractCallableParameterNames(functionNode));
   if (parameterNames.size === 0) {
+    if (functionNode) {
+      if (CALLABLE_PARAM_ARITIES_CACHE.size > 16384) CALLABLE_PARAM_ARITIES_CACHE.clear();
+      CALLABLE_PARAM_ARITIES_CACHE.set(functionNode, arities);
+    }
     return arities;
   }
 
@@ -1863,27 +1928,45 @@ function extractCallableParameterArities(functionNode) {
       return;
     }
 
-    if (node.name === 'callExpression') {
-      const children = node.children || [];
-      const memberExprNode = children.find((child) => child && child.kind === 'nonterminal' && child.name === 'memberExpression');
-      const argsNode = children.find((child) => child && child.kind === 'nonterminal' && child.name === 'arguments');
+    const children = node.children;
+    if (node.name === 'callExpression' && Array.isArray(children)) {
+      let memberExprNode = null;
+      let argsNode = null;
+      for (let i = 0; i < children.length; i += 1) {
+        const child = children[i];
+        if (!child || child.kind !== 'nonterminal') continue;
+        if (!memberExprNode && child.name === 'memberExpression') memberExprNode = child;
+        else if (!argsNode && child.name === 'arguments') argsNode = child;
+      }
       const pathSegments = memberExprNode ? extractPathFromMemberExpression(memberExprNode) : null;
       if (Array.isArray(pathSegments) && pathSegments.length === 1 && parameterNames.has(pathSegments[0])) {
-        const argListNode = argsNode
-          ? (argsNode.children || []).find((child) => child && child.kind === 'nonterminal' && child.name === 'argumentList')
-          : null;
+        let argListNode = null;
+        const argCh = argsNode && argsNode.children;
+        if (Array.isArray(argCh)) {
+          for (let j = 0; j < argCh.length; j += 1) {
+            const c = argCh[j];
+            if (c && c.kind === 'nonterminal' && c.name === 'argumentList') { argListNode = c; break; }
+          }
+        }
         arities.set(pathSegments[0], collectArgumentExpressions(argListNode).length);
       }
     }
 
-    for (const child of (node.children || [])) {
-      if (child && child.kind === 'nonterminal') {
-        visit(child);
+    if (Array.isArray(children)) {
+      for (let i = 0; i < children.length; i += 1) {
+        const child = children[i];
+        if (child && child.kind === 'nonterminal') {
+          visit(child);
+        }
       }
     }
   }
 
   visit(functionNode);
+  if (functionNode) {
+    if (CALLABLE_PARAM_ARITIES_CACHE.size > 16384) CALLABLE_PARAM_ARITIES_CACHE.clear();
+    CALLABLE_PARAM_ARITIES_CACHE.set(functionNode, arities);
+  }
   return arities;
 }
 
@@ -2557,8 +2640,8 @@ function collectFunctionBodyStatementNodes(a0) { return getTypeInference().colle
 function collectReturnExpressionNodesFromStatement(a0, a1) { return getTypeInference().collectReturnExpressionNodesFromStatement(a0, a1); }
 function inferReturnExpressionCppType(a0, a1) { return getTypeInference().inferReturnExpressionCppType(a0, a1); }
 function inferFunctionReturnCppType(a0, a1) { return getTypeInference().inferFunctionReturnCppType(a0, a1); }
-function inferTopLevelFunctionReturnTypes(a0) { return getTypeInference().inferTopLevelFunctionReturnTypes(a0); }
-function refineFunctionReturnTypesWithParameterInfo(a0, a1, a2) { return getTypeInference().refineFunctionReturnTypesWithParameterInfo(a0, a1, a2); }
+function inferTopLevelFunctionReturnTypes(a0, a1) { return getTypeInference().inferTopLevelFunctionReturnTypes(a0, a1); }
+function refineFunctionReturnTypesWithParameterInfo(a0, a1, a2, a3) { return getTypeInference().refineFunctionReturnTypesWithParameterInfo(a0, a1, a2, a3); }
 function refineFunctionReturnTypesWithLoweredExpressions(a0, a1) { return getTypeInference().refineFunctionReturnTypesWithLoweredExpressions(a0, a1); }
 
 function collectArgumentExpressions(argListNode) {

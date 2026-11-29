@@ -30,6 +30,13 @@ let currentTree = null;
 let idxKeyPtr = 0;
 let lastMatchStrPtr = 0;
 let lastMatchStr = '';
+let lastMatchBasePtr = 0;
+let lastMatchBaseEndPtr = 0;
+let lastMatchBaseStr = '';
+let lastMatchBaseCharOffset = 0;
+let lastSlicePtr = 0;
+let lastSliceByteLen = 0;
+let lastSliceBuf = null;
 
 function readCStr(ptr) {
   if (!ptr || !memRef) return '';
@@ -188,8 +195,16 @@ const env = new Proxy({}, {
       const mem = new Uint8Array(memRef.buffer);
       const p = strPtr >>> 0;
       if (p >= mem.length) return writeCStr('');
-      const zero = mem.indexOf(0, p);
-      const byteLen = (zero === -1 ? mem.length : zero) - p;
+      let byteLen;
+      if (p === lastSlicePtr && memRef.buffer === lastSliceBuf) {
+        byteLen = lastSliceByteLen;
+      } else {
+        const zero = mem.indexOf(0, p);
+        byteLen = (zero === -1 ? mem.length : zero) - p;
+        lastSlicePtr = p;
+        lastSliceByteLen = byteLen;
+        lastSliceBuf = memRef.buffer;
+      }
       let st = Number(start) | 0;
       let en = hasEnd ? (Number(end) | 0) : byteLen;
       if (st < 0) st = Math.max(0, byteLen + st);
@@ -197,6 +212,9 @@ const env = new Proxy({}, {
       if (st > byteLen) st = byteLen;
       if (en > byteLen) en = byteLen;
       if (en < st) en = st;
+      if (en === byteLen && (p + st) >= 1024) {
+        return p + st;
+      }
       return writeCStr(Buffer.from(memRef.buffer, p + st, en - st).toString('utf8'));
     };
     if (k === '__maia_array_join') return (arrPtr, sepPtr) => {
@@ -237,14 +255,25 @@ const env = new Proxy({}, {
       if (!re) return 0;
       if (re.global || re.sticky) re.lastIndex = 0;
       let s;
-      if (strPtr === lastMatchStrPtr) {
+      const p = strPtr >>> 0;
+      if (p === lastMatchStrPtr) {
         s = lastMatchStr;
+      } else if (lastMatchStrPtr > 0 && p > lastMatchStrPtr && p < lastMatchBaseEndPtr && (p - lastMatchStrPtr) <= 65536 && memRef) {
+        const charDelta = Buffer.from(memRef.buffer, lastMatchStrPtr, p - lastMatchStrPtr).toString('utf8').length;
+        lastMatchBaseCharOffset += charDelta;
+        s = lastMatchBaseStr.slice(lastMatchBaseCharOffset);
+        lastMatchStrPtr = p;
+        lastMatchStr = s;
       } else {
-        s = readCStr(strPtr);
-        lastMatchStrPtr = strPtr;
+        s = readCStr(p);
+        lastMatchBasePtr = p;
+        lastMatchBaseEndPtr = p + Buffer.byteLength(s, 'utf8');
+        lastMatchBaseStr = s;
+        lastMatchBaseCharOffset = 0;
+        lastMatchStrPtr = p;
         lastMatchStr = s;
       }
-      const m = s.match(re);
+      const m = re.exec(s);
       if (!m) return 0;
       const arr = instRef.exports.maia_runtime_alloc_value__iiii(2, m.length, 0, 0);
       for (let i = 0; i < m.length; i++) {
@@ -311,6 +340,7 @@ function wasmValToJs(val, keyHint = '', seen = new Map()) {
   memRef.grow(64);
   try { instance.exports.main(); } catch (e) {}
 
+  const inputFilePtr = writeCStr(inputFile);
   const ptcPtr = Number(instance.exports.__malloc(256n));
   instance.exports.ParseTreeCollector_ctor_init__pv(ptcPtr);
   const parserPtr = Number(instance.exports.__malloc(256n));
@@ -360,7 +390,7 @@ function wasmValToJs(val, keyHint = '', seen = new Map()) {
   }
 
   if (cppOutFile || !irJsonOutFile) {
-    const cppPtr = instance.exports.generateCpp__dpvpvpv(writeCStr(inputFile), treePtr, hostCallsPtr, ctxPtr);
+    const cppPtr = instance.exports.generateCpp__dpvpvpv(inputFilePtr, treePtr, hostCallsPtr, ctxPtr);
     const cpp = readCStr(cppPtr);
     if (cppOutFile) {
       fs.mkdirSync(path.dirname(path.resolve(cppOutFile)), { recursive: true });

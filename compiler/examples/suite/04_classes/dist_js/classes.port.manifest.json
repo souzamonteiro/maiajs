@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-11-02T20:59:15.704Z",
-  "input": "/var/folders/6p/871hys095mq5mm7078sqplx40000gn/T/tmp.GGk8ircMRT/classes.port.c",
-  "outDir": "/Volumes/External_SSD/Documentos/Projects/maiajs/compiler/examples/suite/04_classes/dist_js",
+  "generatedAt": "2026-11-29T04:02:45.324Z",
+  "input": "/tmp/tmp.TssRy0ss0N/classes.port.c",
+  "outDir": "/home/roberto/projects/maiajs/compiler/examples/suite/04_classes/dist_js",
   "appName": "classes.port",
   "artifacts": {
     "wasm": "classes.port.wasm",
@@ -16,7 +16,7 @@
   "copiedLibraries": [],
   "runtimeProvidedHeaders": [],
   "missingLibraries": [],
-  "sourceBytes": 6444,
+  "sourceBytes": 7151,
   "asyncRuntime": {
     "resumeBridges": []
   }

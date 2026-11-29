@@ -29,8 +29,9 @@ function walkAst(node, visitor) {
   if (!node) {
     return;
   }
-  const shouldDescend = visitor(node);
-  if (shouldDescend === false) {
+  let shouldDescend = true;
+  shouldDescend = visitor(node);
+  if (!shouldDescend) {
     return;
   }
   const children = node.children || [];

@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-11-02T21:00:12.949Z",
-  "input": "/var/folders/6p/871hys095mq5mm7078sqplx40000gn/T/tmp.RZFGkUmfeo/test.c",
-  "outDir": "/Volumes/External_SSD/Documentos/Projects/maiajs/compiler/examples/dist",
+  "generatedAt": "2026-11-29T04:02:32.546Z",
+  "input": "/tmp/tmp.VtOLtLYtRv/test.c",
+  "outDir": "/home/roberto/projects/maiajs/compiler/examples/dist",
   "appName": "test",
   "artifacts": {
     "wasm": "test.wasm",
@@ -21,5 +21,5 @@
   ],
   "runtimeProvidedHeaders": [],
   "missingLibraries": [],
-  "sourceBytes": 18556
+  "sourceBytes": 58181
 }

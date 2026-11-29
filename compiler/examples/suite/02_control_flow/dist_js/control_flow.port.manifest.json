@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-11-02T20:59:09.262Z",
-  "input": "/var/folders/6p/871hys095mq5mm7078sqplx40000gn/T/tmp.GlTaU2Gyvw/control_flow.port.c",
-  "outDir": "/Volumes/External_SSD/Documentos/Projects/maiajs/compiler/examples/suite/02_control_flow/dist_js",
+  "generatedAt": "2026-11-29T04:02:41.052Z",
+  "input": "/tmp/tmp.JTe39RzCvC/control_flow.port.c",
+  "outDir": "/home/roberto/projects/maiajs/compiler/examples/suite/02_control_flow/dist_js",
   "appName": "control_flow.port",
   "artifacts": {
     "wasm": "control_flow.port.wasm",
@@ -16,7 +16,7 @@
   "copiedLibraries": [],
   "runtimeProvidedHeaders": [],
   "missingLibraries": [],
-  "sourceBytes": 6541,
+  "sourceBytes": 7236,
   "asyncRuntime": {
     "resumeBridges": []
   }

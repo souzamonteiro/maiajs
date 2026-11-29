@@ -2365,9 +2365,9 @@ const _buildHostEnv = // Auto-generated host env – do not edit manually
     "__malloc": (p0) => __malloc(p0),
     "__free": (p0) => __free(p0),
     "__console__log": (p0) => { const text = String(readCString(p0)); __hostWrite(text + '\n'); return undefined; },
-    "__q__set": (p0, p1) => { const target = __resolveHost(["q","set"]); if (typeof target.fn !== 'function') return undefined; const result = target.fn.call(target.thisValue, p0, p1); return (result && typeof result.then === 'function' ? result : undefined); },
-    "__axis__isOnXAxis": () => { const target = __resolveHost(["axis","isOnXAxis"]); if (typeof target.fn !== 'function') return undefined; const result = target.fn.call(target.thisValue); return (result && typeof result.then === 'function' ? result : undefined); },
-    "__p__lengthSq": () => { const target = __resolveHost(["p","lengthSq"]); if (typeof target.fn !== 'function') return undefined; const result = target.fn.call(target.thisValue); return (result && typeof result.then === 'function' ? result : undefined); },
+    "__q__set": (p0, p1) => { const target = __resolveHost(["q","set"]); if (typeof target.fn !== 'function') return 0; const result = target.fn.call(target.thisValue, p0, p1); return (result ?? 0); },
+    "__axis__isOnXAxis": () => { const target = __resolveHost(["axis","isOnXAxis"]); if (typeof target.fn !== 'function') return 0; const result = target.fn.call(target.thisValue); return (result ?? 0); },
+    "__p__lengthSq": () => { const target = __resolveHost(["p","lengthSq"]); if (typeof target.fn !== 'function') return 0; const result = target.fn.call(target.thisValue); return (result ?? 0); },
     "__new__Point": () => { const target = __resolveHost(["Point"]); if (typeof target.fn !== 'function') return undefined; const result = new target.fn(); return undefined; },
   };
 });

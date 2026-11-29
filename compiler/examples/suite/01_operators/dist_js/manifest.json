@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-11-02T20:59:05.375Z",
-  "input": "/var/folders/6p/871hys095mq5mm7078sqplx40000gn/T/tmp.b3JAxox6vq/operators.port.c",
-  "outDir": "/Volumes/External_SSD/Documentos/Projects/maiajs/compiler/examples/suite/01_operators/dist_js",
+  "generatedAt": "2026-11-29T04:02:39.709Z",
+  "input": "/tmp/tmp.1qBZHNrUAj/operators.port.c",
+  "outDir": "/home/roberto/projects/maiajs/compiler/examples/suite/01_operators/dist_js",
   "appName": "operators.port",
   "artifacts": {
     "wasm": "operators.port.wasm",
@@ -16,7 +16,7 @@
   "copiedLibraries": [],
   "runtimeProvidedHeaders": [],
   "missingLibraries": [],
-  "sourceBytes": 10101,
+  "sourceBytes": 10802,
   "asyncRuntime": {
     "resumeBridges": []
   }

@@ -23,15 +23,15 @@
   (global $__frame_ptr (mut i32) (i32.const 0))
 
   ;; global __stack_ptr
-  (global $__stack_ptr (mut i32) (i32.const 1024))
+  (global $__stack_ptr (mut i32) (i32.const 1152))
 
-  (data (i32.const 16) "PASS new_not_null\0a\00")
-  (data (i32.const 36) "PASS new_id\0a\00")
-  (data (i32.const 52) "PASS arr_not_null\0a\00")
-  (data (i32.const 72) "PASS int_arr\0a\00")
-  (data (i32.const 88) "PASS double_not_null\0a\00")
-  (data (i32.const 112) "PASS double_val\0a\00")
-  (data (i32.const 132) "ALL PASS\0a\00")
+  (data (i32.const 1024) "PASS new_not_null\0a\00")
+  (data (i32.const 1044) "PASS new_id\0a\00")
+  (data (i32.const 1060) "PASS arr_not_null\0a\00")
+  (data (i32.const 1080) "PASS int_arr\0a\00")
+  (data (i32.const 1096) "PASS double_not_null\0a\00")
+  (data (i32.const 1120) "PASS double_val\0a\00")
+  (data (i32.const 1140) "ALL PASS\0a\00")
 
   (elem (table $fn_table) (i32.const 0) func $main)
 
@@ -73,7 +73,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 16
+      i32.const 1024
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -105,7 +105,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 36
+      i32.const 1044
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -141,7 +141,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 52
+      i32.const 1060
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -254,7 +254,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 72
+      i32.const 1080
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -288,7 +288,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 88
+      i32.const 1096
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -335,7 +335,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 112
+      i32.const 1120
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -352,7 +352,7 @@
     i32.add
     i32.load
     call $imp___free
-    i32.const 132
+    i32.const 1140
     f64.convert_i32_s
     f64.const 0
     f64.const 0

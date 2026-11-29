@@ -23,15 +23,15 @@
   (global $__frame_ptr (mut i32) (i32.const 0))
 
   ;; global __stack_ptr
-  (global $__stack_ptr (mut i32) (i32.const 1024))
+  (global $__stack_ptr (mut i32) (i32.const 1168))
 
-  (data (i32.const 16) "PASS sc_double_to_int\0a\00")
-  (data (i32.const 40) "PASS sc_int_to_char\0a\00")
-  (data (i32.const 64) "PASS sc_upcast\0a\00")
-  (data (i32.const 80) "PASS sc_downcast\0a\00")
-  (data (i32.const 100) "PASS cc_write\0a\00")
-  (data (i32.const 116) "PASS cstyle_trunc\0a\00")
-  (data (i32.const 136) "ALL PASS\0a\00")
+  (data (i32.const 1024) "PASS sc_double_to_int\0a\00")
+  (data (i32.const 1048) "PASS sc_int_to_char\0a\00")
+  (data (i32.const 1072) "PASS sc_upcast\0a\00")
+  (data (i32.const 1088) "PASS sc_downcast\0a\00")
+  (data (i32.const 1108) "PASS cc_write\0a\00")
+  (data (i32.const 1124) "PASS cstyle_trunc\0a\00")
+  (data (i32.const 1144) "ALL PASS\0a\00")
 
   (elem (table $fn_table) (i32.const 0) func $Base_init__i $Base_destroy $Derived_init__ii $Derived_destroy $main)
 
@@ -275,7 +275,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 16
+      i32.const 1024
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -313,7 +313,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 40
+      i32.const 1048
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -352,7 +352,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 64
+      i32.const 1072
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -384,7 +384,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 80
+      i32.const 1088
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -435,7 +435,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 100
+      i32.const 1108
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -470,7 +470,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 116
+      i32.const 1124
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -482,7 +482,7 @@
       call $imp_printf
       drop
     end
-    i32.const 136
+    i32.const 1144
     f64.convert_i32_s
     f64.const 0
     f64.const 0

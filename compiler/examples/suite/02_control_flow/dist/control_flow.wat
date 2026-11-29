@@ -23,28 +23,28 @@
   (global $__frame_ptr (mut i32) (i32.const 0))
 
   ;; global __stack_ptr
-  (global $__stack_ptr (mut i32) (i32.const 1024))
+  (global $__stack_ptr (mut i32) (i32.const 1344))
 
-  (data (i32.const 16) "\00")
-  (data (i32.const 20) "PASS if_true\0a\00")
-  (data (i32.const 36) "PASS if_false_else\0a\00")
-  (data (i32.const 56) "PASS elseif_chain\0a\00")
-  (data (i32.const 76) "PASS for_sum\0a\00")
-  (data (i32.const 92) "PASS for_backward_prod\0a\00")
-  (data (i32.const 116) "PASS nested_for_pairs\0a\00")
-  (data (i32.const 140) "PASS while_pow2\0a\00")
-  (data (i32.const 160) "PASS dowhile_halve\0a\00")
-  (data (i32.const 180) "Mon\00")
-  (data (i32.const 184) "Tue\00")
-  (data (i32.const 188) "Wed\00")
-  (data (i32.const 192) "Thu\00")
-  (data (i32.const 196) "?\00")
-  (data (i32.const 200) "PASS switch_basic\0a\00")
-  (data (i32.const 220) "PASS switch_fallthrough\0a\00")
-  (data (i32.const 248) "PASS break_loop\0a\00")
-  (data (i32.const 268) "PASS continue_evens\0a\00")
-  (data (i32.const 292) "PASS nested_break\0a\00")
-  (data (i32.const 312) "ALL PASS\0a\00")
+  (data (i32.const 1024) "\00")
+  (data (i32.const 1028) "PASS if_true\0a\00")
+  (data (i32.const 1044) "PASS if_false_else\0a\00")
+  (data (i32.const 1064) "PASS elseif_chain\0a\00")
+  (data (i32.const 1084) "PASS for_sum\0a\00")
+  (data (i32.const 1100) "PASS for_backward_prod\0a\00")
+  (data (i32.const 1124) "PASS nested_for_pairs\0a\00")
+  (data (i32.const 1148) "PASS while_pow2\0a\00")
+  (data (i32.const 1168) "PASS dowhile_halve\0a\00")
+  (data (i32.const 1188) "Mon\00")
+  (data (i32.const 1192) "Tue\00")
+  (data (i32.const 1196) "Wed\00")
+  (data (i32.const 1200) "Thu\00")
+  (data (i32.const 1204) "?\00")
+  (data (i32.const 1208) "PASS switch_basic\0a\00")
+  (data (i32.const 1228) "PASS switch_fallthrough\0a\00")
+  (data (i32.const 1256) "PASS break_loop\0a\00")
+  (data (i32.const 1276) "PASS continue_evens\0a\00")
+  (data (i32.const 1300) "PASS nested_break\0a\00")
+  (data (i32.const 1320) "ALL PASS\0a\00")
 
   (elem (table $fn_table) (i32.const 0) func $main)
 
@@ -157,7 +157,7 @@
     local.get $__frame
     i32.const 48
     i32.add
-    i32.const 16
+    i32.const 1024
     i32.store
     local.get $__frame
     i32.const 52
@@ -233,7 +233,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 20
+      i32.const 1028
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -283,7 +283,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 36
+      i32.const 1044
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -373,7 +373,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 56
+      i32.const 1064
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -446,7 +446,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 76
+      i32.const 1084
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -519,7 +519,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 92
+      i32.const 1100
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -638,7 +638,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 116
+      i32.const 1124
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -715,7 +715,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 140
+      i32.const 1148
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -792,7 +792,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 160
+      i32.const 1168
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -817,7 +817,7 @@
         local.get $__frame
         i32.const 48
         i32.add
-        i32.const 180
+        i32.const 1188
         local.set $__tmp_i32
         local.get $__tmp_i32
         i32.store
@@ -834,7 +834,7 @@
           local.get $__frame
           i32.const 48
           i32.add
-          i32.const 180
+          i32.const 1188
           local.set $__tmp_i32
           local.get $__tmp_i32
           i32.store
@@ -848,7 +848,7 @@
         local.get $__frame
         i32.const 48
         i32.add
-        i32.const 184
+        i32.const 1192
         local.set $__tmp_i32
         local.get $__tmp_i32
         i32.store
@@ -865,7 +865,7 @@
           local.get $__frame
           i32.const 48
           i32.add
-          i32.const 184
+          i32.const 1192
           local.set $__tmp_i32
           local.get $__tmp_i32
           i32.store
@@ -879,7 +879,7 @@
         local.get $__frame
         i32.const 48
         i32.add
-        i32.const 188
+        i32.const 1196
         local.set $__tmp_i32
         local.get $__tmp_i32
         i32.store
@@ -896,7 +896,7 @@
           local.get $__frame
           i32.const 48
           i32.add
-          i32.const 188
+          i32.const 1196
           local.set $__tmp_i32
           local.get $__tmp_i32
           i32.store
@@ -910,7 +910,7 @@
         local.get $__frame
         i32.const 48
         i32.add
-        i32.const 192
+        i32.const 1200
         local.set $__tmp_i32
         local.get $__tmp_i32
         i32.store
@@ -927,7 +927,7 @@
           local.get $__frame
           i32.const 48
           i32.add
-          i32.const 192
+          i32.const 1200
           local.set $__tmp_i32
           local.get $__tmp_i32
           i32.store
@@ -941,7 +941,7 @@
         local.get $__frame
         i32.const 48
         i32.add
-        i32.const 196
+        i32.const 1204
         local.set $__tmp_i32
         local.get $__tmp_i32
         i32.store
@@ -956,7 +956,7 @@
           local.get $__frame
           i32.const 48
           i32.add
-          i32.const 196
+          i32.const 1204
           local.set $__tmp_i32
           local.get $__tmp_i32
           i32.store
@@ -980,7 +980,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 200
+      i32.const 1208
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -1165,7 +1165,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 220
+      i32.const 1228
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -1253,7 +1253,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 248
+      i32.const 1256
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -1339,7 +1339,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 268
+      i32.const 1276
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -1500,7 +1500,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 292
+      i32.const 1300
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -1512,7 +1512,7 @@
       call $imp_printf
       drop
     end
-    i32.const 312
+    i32.const 1320
     f64.convert_i32_s
     f64.const 0
     f64.const 0

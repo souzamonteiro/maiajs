@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-11-02T20:59:16.068Z",
-  "input": "/Volumes/External_SSD/Documentos/Projects/maiajs/compiler/examples/suite/05_templates/templates.c",
-  "outDir": "/Volumes/External_SSD/Documentos/Projects/maiajs/compiler/examples/suite/05_templates/dist",
+  "generatedAt": "2026-11-29T04:02:45.703Z",
+  "input": "/home/roberto/projects/maiajs/compiler/examples/suite/05_templates/templates.c",
+  "outDir": "/home/roberto/projects/maiajs/compiler/examples/suite/05_templates/dist",
   "appName": "templates",
   "artifacts": {
     "wasm": "templates.wasm",

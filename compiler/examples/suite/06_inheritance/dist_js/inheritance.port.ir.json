@@ -1,7 +1,7 @@
 {
   "version": 1,
   "kind": "placeholder-ir",
-  "source": "/Volumes/External_SSD/Documentos/Projects/maiajs/compiler/examples/suite/06_inheritance/inheritance.port.js",
+  "source": "/home/roberto/projects/maiajs/compiler/examples/suite/06_inheritance/inheritance.port.js",
   "hostInterop": {
     "strategy": {
       "mode": "dynamic-prefix",

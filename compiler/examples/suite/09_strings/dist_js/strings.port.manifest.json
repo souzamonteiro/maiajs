@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-11-02T20:59:41.164Z",
-  "input": "/var/folders/6p/871hys095mq5mm7078sqplx40000gn/T/tmp.FnwRvd5e6W/strings.port.c",
-  "outDir": "/Volumes/External_SSD/Documentos/Projects/maiajs/compiler/examples/suite/09_strings/dist_js",
+  "generatedAt": "2026-11-29T04:02:53.483Z",
+  "input": "/tmp/tmp.QW57fRFncd/strings.port.c",
+  "outDir": "/home/roberto/projects/maiajs/compiler/examples/suite/09_strings/dist_js",
   "appName": "strings.port",
   "artifacts": {
     "wasm": "strings.port.wasm",
@@ -16,7 +16,7 @@
   "copiedLibraries": [],
   "runtimeProvidedHeaders": [],
   "missingLibraries": [],
-  "sourceBytes": 6377,
+  "sourceBytes": 7188,
   "asyncRuntime": {
     "resumeBridges": []
   }

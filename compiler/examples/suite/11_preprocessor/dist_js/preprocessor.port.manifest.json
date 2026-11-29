@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-11-02T20:59:48.497Z",
-  "input": "/var/folders/6p/871hys095mq5mm7078sqplx40000gn/T/tmp.IFGZSFDsZd/preprocessor.port.c",
-  "outDir": "/Volumes/External_SSD/Documentos/Projects/maiajs/compiler/examples/suite/11_preprocessor/dist_js",
+  "generatedAt": "2026-11-29T04:02:55.536Z",
+  "input": "/tmp/tmp.ksAyZnrAuG/preprocessor.port.c",
+  "outDir": "/home/roberto/projects/maiajs/compiler/examples/suite/11_preprocessor/dist_js",
   "appName": "preprocessor.port",
   "artifacts": {
     "wasm": "preprocessor.port.wasm",
@@ -16,7 +16,7 @@
   "copiedLibraries": [],
   "runtimeProvidedHeaders": [],
   "missingLibraries": [],
-  "sourceBytes": 6325,
+  "sourceBytes": 7018,
   "asyncRuntime": {
     "resumeBridges": []
   }

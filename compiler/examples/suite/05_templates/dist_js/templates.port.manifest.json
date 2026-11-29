@@ -1,7 +1,7 @@
 {
-  "generatedAt": "2026-11-02T20:59:17.340Z",
-  "input": "/var/folders/6p/871hys095mq5mm7078sqplx40000gn/T/tmp.UTQ5pMlbQJ/templates.port.c",
-  "outDir": "/Volumes/External_SSD/Documentos/Projects/maiajs/compiler/examples/suite/05_templates/dist_js",
+  "generatedAt": "2026-11-29T04:02:46.228Z",
+  "input": "/tmp/tmp.3JCzsey4Nv/templates.port.c",
+  "outDir": "/home/roberto/projects/maiajs/compiler/examples/suite/05_templates/dist_js",
   "appName": "templates.port",
   "artifacts": {
     "wasm": "templates.port.wasm",
@@ -16,7 +16,7 @@
   "copiedLibraries": [],
   "runtimeProvidedHeaders": [],
   "missingLibraries": [],
-  "sourceBytes": 4306,
+  "sourceBytes": 4999,
   "asyncRuntime": {
     "resumeBridges": []
   }

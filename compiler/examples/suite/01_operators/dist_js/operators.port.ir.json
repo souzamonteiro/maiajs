@@ -1,7 +1,7 @@
 {
   "version": 1,
   "kind": "placeholder-ir",
-  "source": "/Volumes/External_SSD/Documentos/Projects/maiajs/compiler/examples/suite/01_operators/operators.port.js",
+  "source": "/home/roberto/projects/maiajs/compiler/examples/suite/01_operators/operators.port.js",
   "hostInterop": {
     "strategy": {
       "mode": "dynamic-prefix",

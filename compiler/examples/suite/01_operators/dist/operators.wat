@@ -23,51 +23,51 @@
   (global $__frame_ptr (mut i32) (i32.const 0))
 
   ;; global __stack_ptr
-  (global $__stack_ptr (mut i32) (i32.const 1024))
+  (global $__stack_ptr (mut i32) (i32.const 1584))
 
-  (data (i32.const 16) "PASS add\0a\00")
-  (data (i32.const 28) "PASS sub\0a\00")
-  (data (i32.const 40) "PASS mul\0a\00")
-  (data (i32.const 52) "PASS idiv\0a\00")
-  (data (i32.const 64) "PASS imod\0a\00")
-  (data (i32.const 76) "PASS eq\0a\00")
-  (data (i32.const 88) "PASS ne\0a\00")
-  (data (i32.const 100) "PASS lt\0a\00")
-  (data (i32.const 112) "PASS gt\0a\00")
-  (data (i32.const 124) "PASS le\0a\00")
-  (data (i32.const 136) "PASS ge\0a\00")
-  (data (i32.const 148) "PASS land\0a\00")
-  (data (i32.const 160) "PASS lor\0a\00")
-  (data (i32.const 172) "PASS lnot\0a\00")
-  (data (i32.const 184) "PASS band\0a\00")
-  (data (i32.const 196) "PASS bor\0a\00")
-  (data (i32.const 208) "PASS bxor\0a\00")
-  (data (i32.const 220) "PASS shl\0a\00")
-  (data (i32.const 232) "PASS shr\0a\00")
-  (data (i32.const 244) "PASS bnot\0a\00")
-  (data (i32.const 256) "PASS cadd\0a\00")
-  (data (i32.const 268) "PASS csub\0a\00")
-  (data (i32.const 280) "PASS cmul\0a\00")
-  (data (i32.const 292) "PASS cdiv\0a\00")
-  (data (i32.const 304) "PASS cmod\0a\00")
-  (data (i32.const 316) "PASS cband\0a\00")
-  (data (i32.const 328) "PASS cbor\0a\00")
-  (data (i32.const 340) "PASS cbxor\0a\00")
-  (data (i32.const 352) "PASS cshl\0a\00")
-  (data (i32.const 364) "PASS cshr\0a\00")
-  (data (i32.const 376) "PASS preinc\0a\00")
-  (data (i32.const 392) "PASS postinc\0a\00")
-  (data (i32.const 408) "PASS after_postinc\0a\00")
-  (data (i32.const 428) "PASS predec\0a\00")
-  (data (i32.const 444) "PASS postdec\0a\00")
-  (data (i32.const 460) "PASS after_postdec\0a\00")
-  (data (i32.const 480) "PASS ternary_t\0a\00")
-  (data (i32.const 496) "PASS ternary_f\0a\00")
-  (data (i32.const 512) "PASS fadd\0a\00")
-  (data (i32.const 524) "PASS fsub\0a\00")
-  (data (i32.const 536) "PASS fmul\0a\00")
-  (data (i32.const 548) "PASS fdiv\0a\00")
-  (data (i32.const 560) "ALL PASS\0a\00")
+  (data (i32.const 1024) "PASS add\0a\00")
+  (data (i32.const 1036) "PASS sub\0a\00")
+  (data (i32.const 1048) "PASS mul\0a\00")
+  (data (i32.const 1060) "PASS idiv\0a\00")
+  (data (i32.const 1072) "PASS imod\0a\00")
+  (data (i32.const 1084) "PASS eq\0a\00")
+  (data (i32.const 1096) "PASS ne\0a\00")
+  (data (i32.const 1108) "PASS lt\0a\00")
+  (data (i32.const 1120) "PASS gt\0a\00")
+  (data (i32.const 1132) "PASS le\0a\00")
+  (data (i32.const 1144) "PASS ge\0a\00")
+  (data (i32.const 1156) "PASS land\0a\00")
+  (data (i32.const 1168) "PASS lor\0a\00")
+  (data (i32.const 1180) "PASS lnot\0a\00")
+  (data (i32.const 1192) "PASS band\0a\00")
+  (data (i32.const 1204) "PASS bor\0a\00")
+  (data (i32.const 1216) "PASS bxor\0a\00")
+  (data (i32.const 1228) "PASS shl\0a\00")
+  (data (i32.const 1240) "PASS shr\0a\00")
+  (data (i32.const 1252) "PASS bnot\0a\00")
+  (data (i32.const 1264) "PASS cadd\0a\00")
+  (data (i32.const 1276) "PASS csub\0a\00")
+  (data (i32.const 1288) "PASS cmul\0a\00")
+  (data (i32.const 1300) "PASS cdiv\0a\00")
+  (data (i32.const 1312) "PASS cmod\0a\00")
+  (data (i32.const 1324) "PASS cband\0a\00")
+  (data (i32.const 1336) "PASS cbor\0a\00")
+  (data (i32.const 1348) "PASS cbxor\0a\00")
+  (data (i32.const 1360) "PASS cshl\0a\00")
+  (data (i32.const 1372) "PASS cshr\0a\00")
+  (data (i32.const 1384) "PASS preinc\0a\00")
+  (data (i32.const 1400) "PASS postinc\0a\00")
+  (data (i32.const 1416) "PASS after_postinc\0a\00")
+  (data (i32.const 1436) "PASS predec\0a\00")
+  (data (i32.const 1452) "PASS postdec\0a\00")
+  (data (i32.const 1468) "PASS after_postdec\0a\00")
+  (data (i32.const 1488) "PASS ternary_t\0a\00")
+  (data (i32.const 1504) "PASS ternary_f\0a\00")
+  (data (i32.const 1520) "PASS fadd\0a\00")
+  (data (i32.const 1532) "PASS fsub\0a\00")
+  (data (i32.const 1544) "PASS fmul\0a\00")
+  (data (i32.const 1556) "PASS fdiv\0a\00")
+  (data (i32.const 1568) "ALL PASS\0a\00")
 
   (elem (table $fn_table) (i32.const 0) func $test_arithmetic $test_relational $test_logical $test_bitwise $test_compound $test_prepost $test_ternary $test_float $main)
 
@@ -90,7 +90,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 16
+      i32.const 1024
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -115,7 +115,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 28
+      i32.const 1036
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -140,7 +140,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 40
+      i32.const 1048
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -165,7 +165,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 52
+      i32.const 1060
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -190,7 +190,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 64
+      i32.const 1072
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -230,7 +230,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 76
+      i32.const 1084
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -253,7 +253,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 88
+      i32.const 1096
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -276,7 +276,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 100
+      i32.const 1108
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -299,7 +299,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 112
+      i32.const 1120
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -322,7 +322,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 124
+      i32.const 1132
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -345,7 +345,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 136
+      i32.const 1144
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -396,7 +396,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 148
+      i32.const 1156
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -430,7 +430,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 160
+      i32.const 1168
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -454,7 +454,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 172
+      i32.const 1180
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -496,7 +496,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 184
+      i32.const 1192
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -521,7 +521,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 196
+      i32.const 1204
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -546,7 +546,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 208
+      i32.const 1216
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -571,7 +571,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 220
+      i32.const 1228
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -596,7 +596,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 232
+      i32.const 1240
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -623,7 +623,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 244
+      i32.const 1252
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -665,7 +665,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 256
+      i32.const 1264
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -693,7 +693,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 268
+      i32.const 1276
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -721,7 +721,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 280
+      i32.const 1288
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -749,7 +749,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 292
+      i32.const 1300
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -777,7 +777,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 304
+      i32.const 1312
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -805,7 +805,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 316
+      i32.const 1324
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -833,7 +833,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 328
+      i32.const 1336
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -861,7 +861,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 340
+      i32.const 1348
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -889,7 +889,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 352
+      i32.const 1360
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -917,7 +917,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 364
+      i32.const 1372
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -957,7 +957,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 376
+      i32.const 1384
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -984,7 +984,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 392
+      i32.const 1400
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -1007,7 +1007,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 408
+      i32.const 1416
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -1033,7 +1033,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 428
+      i32.const 1436
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -1060,7 +1060,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 444
+      i32.const 1452
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -1083,7 +1083,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 460
+      i32.const 1468
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -1132,7 +1132,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 480
+      i32.const 1488
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -1164,7 +1164,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 496
+      i32.const 1504
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -1206,7 +1206,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 512
+      i32.const 1520
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -1231,7 +1231,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 524
+      i32.const 1532
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -1256,7 +1256,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 536
+      i32.const 1544
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -1281,7 +1281,7 @@
     i32.eqz
     i32.eqz
     if
-      i32.const 548
+      i32.const 1556
       f64.convert_i32_s
       f64.const 0
       f64.const 0
@@ -1349,7 +1349,7 @@
     i32.add
     local.tee $total
     drop
-    i32.const 560
+    i32.const 1568
     f64.convert_i32_s
     f64.const 0
     f64.const 0
