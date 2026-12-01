@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-29T04:02:53.483Z",
-  "input": "/tmp/tmp.QW57fRFncd/strings.port.c",
+  "generatedAt": "2026-11-30T23:59:51.913Z",
+  "input": "/tmp/tmp.Ll3bQLbDuv/strings.port.c",
   "outDir": "/home/roberto/projects/maiajs/compiler/examples/suite/09_strings/dist_js",
   "appName": "strings.port",
   "artifacts": {

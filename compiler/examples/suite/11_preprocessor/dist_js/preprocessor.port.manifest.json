@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-29T04:02:55.536Z",
-  "input": "/tmp/tmp.ksAyZnrAuG/preprocessor.port.c",
+  "generatedAt": "2026-11-30T23:59:54.067Z",
+  "input": "/tmp/tmp.2SRVR0uJIh/preprocessor.port.c",
   "outDir": "/home/roberto/projects/maiajs/compiler/examples/suite/11_preprocessor/dist_js",
   "appName": "preprocessor.port",
   "artifacts": {

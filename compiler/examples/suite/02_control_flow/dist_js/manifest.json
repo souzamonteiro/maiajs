@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-29T04:02:41.052Z",
-  "input": "/tmp/tmp.JTe39RzCvC/control_flow.port.c",
+  "generatedAt": "2026-11-30T23:59:38.905Z",
+  "input": "/tmp/tmp.Ydl5LC7BHI/control_flow.port.c",
   "outDir": "/home/roberto/projects/maiajs/compiler/examples/suite/02_control_flow/dist_js",
   "appName": "control_flow.port",
   "artifacts": {
