@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-30T23:59:32.602Z",
-  "input": "/tmp/tmp.l2OlsXTaAd/test.c",
+  "generatedAt": "2026-12-03T15:19:01.457Z",
+  "input": "/tmp/webcpp-X7HfsU/test.c",
   "outDir": "/home/roberto/projects/maiajs/compiler/examples/dist",
   "appName": "test",
   "artifacts": {

@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-11-30T23:59:48.507Z",
+  "generatedAt": "2026-12-03T15:19:17.600Z",
   "input": "/home/roberto/projects/maiajs/compiler/examples/suite/08_arrays_pointers/arrays_pointers.c",
   "outDir": "/home/roberto/projects/maiajs/compiler/examples/suite/08_arrays_pointers/dist",
   "appName": "arrays_pointers",

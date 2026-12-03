@@ -1575,15 +1575,19 @@ function collectLambdaCaptureNames(node, compileContext) {
 }
 
 function getLambdaRuntimeHookName(arity, captureCount, isAsync) {
+  const safeArity = Number(arity) || 0;
+  const safeCaptureCount = Number(captureCount) || 0;
   const prefix = isAsync ? '__maia_async_lambda' : '__maia_lambda';
-  if (captureCount > 0) {
-    return `${prefix}${arity}_capture${captureCount}`;
+  if (safeCaptureCount > 0) {
+    return `${prefix}${safeArity}_capture${safeCaptureCount}`;
   }
-  return `${prefix}${arity}`;
+  return `${prefix}${safeArity}`;
 }
 
 function getLambdaRuntimeFunctionId(arity, captureCount, isAsync) {
-  return (isAsync ? 1000000 : 0) + (arity * 1000) + captureCount;
+  const safeArity = Number(arity) || 0;
+  const safeCaptureCount = Number(captureCount) || 0;
+  return (isAsync ? 1000000 : 0) + (safeArity * 1000) + safeCaptureCount;
 }
 
 function lowerArrowFunctionValue(arrowNode, isAsync = false, compileContext = null) {

@@ -1,6 +1,6 @@
 {
-  "generatedAt": "2026-11-30T23:59:50.753Z",
-  "input": "/tmp/tmp.ZcENQ59XuG/arrays_pointers.port.c",
+  "generatedAt": "2026-12-03T15:19:19.760Z",
+  "input": "/tmp/webcpp-cBhUKm/arrays_pointers.port.c",
   "outDir": "/home/roberto/projects/maiajs/compiler/examples/suite/08_arrays_pointers/dist_js",
   "appName": "arrays_pointers.port",
   "artifacts": {
