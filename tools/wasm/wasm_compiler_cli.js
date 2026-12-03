@@ -23,17 +23,8 @@ let instRef = null;
 let nextPtr = 2097152;
 const ptrToAst = new Map();
 const astToPtr = new Map();
-const regexList = [null];
-const regexCache = new Map();
 const calledUnimpl = new Map();
 let currentTree = null;
-let idxKeyPtr = 0;
-let lastMatchStrPtr = 0;
-let lastMatchStr = '';
-let lastMatchBasePtr = 0;
-let lastMatchBaseEndPtr = 0;
-let lastMatchBaseStr = '';
-let lastMatchBaseCharOffset = 0;
 let lastSlicePtr = 0;
 let lastSliceByteLen = 0;
 let lastSliceBuf = null;
@@ -226,62 +217,6 @@ const env = new Proxy({}, {
         parts.push(item ? readCStr(item) : '');
       }
       return writeCStr(parts.join(sep));
-    };
-    if (k === '__maiaregex__new') return (patPtr, flagsPtr) => {
-      const pat = readCStr(patPtr);
-      const flags = readCStr(flagsPtr);
-      const key = `${pat}\0${flags}`;
-      const cached = regexCache.get(key);
-      if (cached !== undefined) return cached;
-      const id = regexList.length;
-      regexList.push(new RegExp(pat, flags));
-      regexCache.set(key, id);
-      return id;
-    };
-    if (k === '__maiaregex__test') return (id, strPtr) => {
-      const re = regexList[id];
-      if (!re) return 0;
-      if (re.global || re.sticky) re.lastIndex = 0;
-      return re.test(readCStr(strPtr)) ? 1 : 0;
-    };
-    if (k === '__maiaregex__replace') return (strPtr, id, replPtr) => {
-      const re = regexList[id];
-      if (!re) return strPtr;
-      if (re.global || re.sticky) re.lastIndex = 0;
-      return writeCStr(readCStr(strPtr).replace(re, readCStr(replPtr)));
-    };
-    if (k === '__maiaregex__match') return (strPtr, id) => {
-      const re = regexList[id];
-      if (!re) return 0;
-      if (re.global || re.sticky) re.lastIndex = 0;
-      let s;
-      const p = strPtr >>> 0;
-      if (p === lastMatchStrPtr) {
-        s = lastMatchStr;
-      } else if (lastMatchStrPtr > 0 && p > lastMatchStrPtr && p < lastMatchBaseEndPtr && (p - lastMatchStrPtr) <= 65536 && memRef) {
-        const charDelta = Buffer.from(memRef.buffer, lastMatchStrPtr, p - lastMatchStrPtr).toString('utf8').length;
-        lastMatchBaseCharOffset += charDelta;
-        s = lastMatchBaseStr.slice(lastMatchBaseCharOffset);
-        lastMatchStrPtr = p;
-        lastMatchStr = s;
-      } else {
-        s = readCStr(p);
-        lastMatchBasePtr = p;
-        lastMatchBaseEndPtr = p + Buffer.byteLength(s, 'utf8');
-        lastMatchBaseStr = s;
-        lastMatchBaseCharOffset = 0;
-        lastMatchStrPtr = p;
-        lastMatchStr = s;
-      }
-      const m = re.exec(s);
-      if (!m) return 0;
-      const arr = instRef.exports.maia_runtime_alloc_value__iiii(2, m.length, 0, 0);
-      for (let i = 0; i < m.length; i++) {
-        instRef.exports.maia_runtime_value_set_index__pvil(arr, i, BigInt(m[i] ? writeCStr(m[i]) : 0));
-      }
-      if (!idxKeyPtr) idxKeyPtr = writeCStr('index');
-      instRef.exports.maia_runtime_value_set_property__pvpvl(arr, idxKeyPtr, BigInt(m.index || 0));
-      return arr;
     };
     return (...args) => {
       calledUnimpl.set(k, (calledUnimpl.get(k) || 0) + 1);

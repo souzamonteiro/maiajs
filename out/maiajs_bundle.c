@@ -48,6 +48,1568 @@ static char* strcpy(char* dest, const char* src) {
   dest[i] = 0;
   return dest;
 }
+                                                
+
+                                                                                     
+
+
+
+
+
+
+
+typedef struct MaiaJsRegex MaiaJsRegex;
+
+typedef struct MaiaJsRegexMatch {
+    int matched;
+    unsigned int start_byte;
+    unsigned int end_byte;
+    unsigned int start_utf16;
+    unsigned int capture_count;
+    unsigned int cap_start[(32)];
+    unsigned int cap_end[(32)];
+    unsigned char cap_matched[(32)];
+} MaiaJsRegexMatch;
+
+
+
+
+
+struct MaiaJsRegex *maia_js_regex_compile(const char *pattern, const char *flags);
+void maia_js_regex_free(struct MaiaJsRegex *re);
+int maia_js_regex_is_global(const struct MaiaJsRegex *re);
+int maia_js_regex_exec_utf8(const struct MaiaJsRegex *re, const char *input,
+                            unsigned int byte_offset, struct MaiaJsRegexMatch *out);
+int maia_js_regex_test_utf8(const struct MaiaJsRegex *re, const char *input);
+char *maia_js_regex_replace_utf8(const struct MaiaJsRegex *re, const char *input,
+                                 const char *replacement);
+
+
+
+
+
+
+
+                                                                                     
+
+
+static void *mjr_memcpy_impl(void *dst, const void *src, unsigned int n)
+{
+    unsigned char *d = (unsigned char *)dst;
+    const unsigned char *s = (const unsigned char *)src;
+    unsigned int i;
+    for (i = 0U; i < n; i++) d[i] = s[i];
+    return dst;
+}
+static void *mjr_memset_impl(void *dst, int v, unsigned int n)
+{
+    unsigned char *d = (unsigned char *)dst;
+    unsigned char b = (unsigned char)v;
+    unsigned int i;
+    for (i = 0U; i < n; i++) d[i] = b;
+    return dst;
+}
+static unsigned int mjr_strlen_impl(const char *s)
+{
+    unsigned int n = 0U;
+    if (!s) return 0U;
+    while (s[n]) n++;
+    return n;
+}
+static void *mjr_malloc_impl(unsigned int n) { return __malloc((unsigned long)n); }
+static void *mjr_calloc_impl(unsigned int count, unsigned int size)
+{
+    unsigned int total = count * size;
+    void *p = __malloc((unsigned long)total);
+    if (p) mjr_memset_impl(p, 0, total);
+    return p;
+}
+static void mjr_free_impl(void *p) { (void)p; }
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+enum {
+    MJR_MATCH = 0,
+    MJR_CHAR,
+    MJR_ANY,
+    MJR_CLASS,
+    MJR_NOT_CLASS,
+    MJR_ANCHOR_START,
+    MJR_ANCHOR_END,
+    MJR_WORD_BOUND,
+    MJR_NOT_WORD_BOUND,
+    MJR_JUMP,
+    MJR_SPLIT,
+    MJR_SAVE,
+    MJR_LOOKAHEAD_POS,
+    MJR_LOOKAHEAD_NEG,
+    MJR_LOOP_START,
+    MJR_LOOP_CHECK
+};
+
+typedef struct __maiac_struct_MJRInsn {
+    int op;
+    unsigned int a;
+    unsigned int b;
+} MJRInsn;
+
+typedef struct __maiac_struct_MJRRange {
+    unsigned int first;
+    unsigned int last;
+} MJRRange;
+
+struct MaiaJsRegex {
+    struct __maiac_struct_MJRInsn *code;
+    unsigned int code_len;
+    unsigned int code_cap;
+    struct __maiac_struct_MJRRange *ranges;
+    unsigned int range_len;
+    unsigned int range_cap;
+    unsigned int capture_count;
+    unsigned int loop_count;
+    int flag_global;
+    int flag_icase;
+    int flag_multiline;
+    int flag_dotall;
+    int anchored_start;
+};
+
+typedef struct __maiac_struct_MJRCompiler {
+    struct MaiaJsRegex *re;
+    const unsigned char *pat;
+    unsigned int pat_len;
+    unsigned int pos;
+    int depth;
+    int error;
+} MJRCompiler;
+
+typedef struct __maiac_struct_MJRFrame {
+    unsigned int pc;
+    unsigned int pos;
+    unsigned int cap_start[(32)];
+    unsigned int cap_end[(32)];
+    unsigned char cap_matched[(32)];
+} MJRFrame;
+
+static void *mjr_realloc(void *ptr, unsigned int old_bytes, unsigned int new_bytes)
+{
+    void *next;
+    next = (mjr_malloc_impl)(new_bytes);
+    if (!next) return 0;
+    if (ptr && old_bytes > 0) {
+        (mjr_memcpy_impl)(next, ptr, old_bytes < new_bytes ? old_bytes : new_bytes);
+        (mjr_free_impl)(ptr);
+    }
+    return next;
+}
+
+static unsigned int mjr_tolower(unsigned int cp)
+{
+    if (cp >= (unsigned int)65 && cp <= (unsigned int)90) {
+        return cp + 32U;
+    }
+    if (cp >= 192U && cp <= 214U) return cp + 32U;
+    if (cp >= 216U && cp <= 222U) return cp + 32U;
+    return cp;
+}
+
+static int mjr_is_word_char(unsigned int cp)
+{
+    if (cp >= (unsigned int)97 && cp <= (unsigned int)122) return 1;
+    if (cp >= (unsigned int)65 && cp <= (unsigned int)90) return 1;
+    if (cp >= (unsigned int)48 && cp <= (unsigned int)57) return 1;
+    if (cp == (unsigned int)95) return 1;
+    return 0;
+}
+
+static int mjr_is_newline(unsigned int cp)
+{
+    return cp == 10U || cp == 13U || cp == 8232U || cp == 8233U;
+}
+
+static unsigned int mjr_decode_utf8(const unsigned char *s, unsigned int len,
+                                    unsigned int pos, unsigned int *out_cp)
+{
+    unsigned char b0;
+    unsigned char b1;
+    unsigned char b2;
+    unsigned char b3;
+    if (pos >= len) {
+        *out_cp = 0U;
+        return pos;
+    }
+    b0 = s[pos];
+    if (b0 < 128U) {
+        *out_cp = (unsigned int)b0;
+        return pos + 1U;
+    }
+    if ((b0 & 224U) == 192U && pos + 1U < len) {
+        b1 = s[pos + 1U];
+        if ((b1 & 192U) == 128U) {
+            *out_cp = (((unsigned int)(b0 & 31U)) << 6U) | (unsigned int)(b1 & 63U);
+            return pos + 2U;
+        }
+    } else if ((b0 & 240U) == 224U && pos + 2U < len) {
+        b1 = s[pos + 1U];
+        b2 = s[pos + 2U];
+        if ((b1 & 192U) == 128U && (b2 & 192U) == 128U) {
+            *out_cp = (((unsigned int)(b0 & 15U)) << 12U)
+                    | (((unsigned int)(b1 & 63U)) << 6U)
+                    | (unsigned int)(b2 & 63U);
+            return pos + 3U;
+        }
+    } else if ((b0 & 248U) == 240U && pos + 3U < len) {
+        b1 = s[pos + 1U];
+        b2 = s[pos + 2U];
+        b3 = s[pos + 3U];
+        if ((b1 & 192U) == 128U && (b2 & 192U) == 128U && (b3 & 192U) == 128U) {
+            *out_cp = (((unsigned int)(b0 & 7U)) << 18U)
+                    | (((unsigned int)(b1 & 63U)) << 12U)
+                    | (((unsigned int)(b2 & 63U)) << 6U)
+                    | (unsigned int)(b3 & 63U);
+            return pos + 4U;
+        }
+    }
+    *out_cp = 65533U;
+    return pos + 1U;
+}
+
+static unsigned int mjr_prev_utf8(const unsigned char *s, unsigned int pos,
+                                  unsigned int *out_cp)
+{
+    unsigned int start;
+    unsigned int dummy;
+    if (pos == 0U) {
+        *out_cp = 0U;
+        return 0U;
+    }
+    if (s[pos - 1U] < 128U) {
+        *out_cp = (unsigned int)s[pos - 1U];
+        return pos - 1U;
+    }
+    start = pos - 1U;
+    while (start > 0U && (s[start] & 192U) == 128U && (pos - start) < 4U) {
+        start--;
+    }
+    dummy = mjr_decode_utf8(s, pos, start, out_cp);
+    (void)dummy;
+    return start;
+}
+
+static unsigned int mjr_utf16_offset(const unsigned char *s, unsigned int byte_end)
+{
+    unsigned int pos;
+    unsigned int units;
+    unsigned int cp;
+    pos = 0U;
+    units = 0U;
+    while (pos < byte_end) {
+        pos = mjr_decode_utf8(s, byte_end, pos, &cp);
+        units += (cp >= 65536U) ? 2U : 1U;
+    }
+    return units;
+}
+
+static int mjr_emit(struct __maiac_struct_MJRCompiler *c, int op, unsigned int a, unsigned int b)
+{
+    unsigned int new_cap;
+    struct __maiac_struct_MJRInsn *grown;
+    if (c->error) return -1;
+    if (c->re->code_len >= c->re->code_cap) {
+        new_cap = c->re->code_cap ? c->re->code_cap * 2U : 64U;
+        grown = (struct __maiac_struct_MJRInsn *)mjr_realloc(
+            c->re->code,
+            (unsigned int)c->re->code_cap * sizeof(struct __maiac_struct_MJRInsn),
+            (unsigned int)new_cap * sizeof(struct __maiac_struct_MJRInsn)
+        );
+        if (!grown) {
+            c->error = 1;
+            return -1;
+        }
+        c->re->code = grown;
+        c->re->code_cap = new_cap;
+    }
+    c->re->code[c->re->code_len].op = op;
+    c->re->code[c->re->code_len].a = a;
+    c->re->code[c->re->code_len].b = b;
+    return (int)(c->re->code_len++);
+}
+
+static int mjr_add_range(struct __maiac_struct_MJRCompiler *c, unsigned int first, unsigned int last)
+{
+    unsigned int new_cap;
+    struct __maiac_struct_MJRRange *grown;
+    if (c->error) return -1;
+    if (first > last) return 0;
+    if (c->re->range_len >= c->re->range_cap) {
+        new_cap = c->re->range_cap ? c->re->range_cap * 2U : 32U;
+        grown = (struct __maiac_struct_MJRRange *)mjr_realloc(
+            c->re->ranges,
+            (unsigned int)c->re->range_cap * sizeof(struct __maiac_struct_MJRRange),
+            (unsigned int)new_cap * sizeof(struct __maiac_struct_MJRRange)
+        );
+        if (!grown) {
+            c->error = 1;
+            return -1;
+        }
+        c->re->ranges = grown;
+        c->re->range_cap = new_cap;
+    }
+    c->re->ranges[c->re->range_len].first = first;
+    c->re->ranges[c->re->range_len].last = last;
+    c->re->range_len++;
+    return 0;
+}
+
+static void mjr_add_shorthand_ranges(struct __maiac_struct_MJRCompiler *c, unsigned char kind)
+{
+    if (kind == 100) {
+        mjr_add_range(c, 48U, 57U);
+    } else if (kind == 68) {
+        mjr_add_range(c, 0U, 47U);
+        mjr_add_range(c, 58U, 1114111U);
+    } else if (kind == 119) {
+        mjr_add_range(c, 48U, 57U);
+        mjr_add_range(c, 65U, 90U);
+        mjr_add_range(c, 95U, 95U);
+        mjr_add_range(c, 97U, 122U);
+    } else if (kind == 87) {
+        mjr_add_range(c, 0U, 47U);
+        mjr_add_range(c, 58U, 64U);
+        mjr_add_range(c, 91U, 94U);
+        mjr_add_range(c, 96U, 96U);
+        mjr_add_range(c, 123U, 1114111U);
+    } else if (kind == 115) {
+        mjr_add_range(c, 9U, 13U);
+        mjr_add_range(c, 32U, 32U);
+        mjr_add_range(c, 160U, 160U);
+        mjr_add_range(c, 8192U, 8202U);
+        mjr_add_range(c, 8232U, 8233U);
+        mjr_add_range(c, 8239U, 8239U);
+        mjr_add_range(c, 8287U, 8287U);
+        mjr_add_range(c, 12288U, 12288U);
+        mjr_add_range(c, 65279U, 65279U);
+    } else if (kind == 83) {
+        mjr_add_range(c, 0U, 8U);
+        mjr_add_range(c, 14U, 31U);
+        mjr_add_range(c, 33U, 159U);
+        mjr_add_range(c, 161U, 8191U);
+        mjr_add_range(c, 8203U, 8231U);
+        mjr_add_range(c, 8234U, 8238U);
+        mjr_add_range(c, 8240U, 8286U);
+        mjr_add_range(c, 8288U, 12287U);
+        mjr_add_range(c, 12289U, 65278U);
+        mjr_add_range(c, 65280U, 1114111U);
+    }
+}
+
+static int mjr_hex_val(unsigned char ch)
+{
+    if (ch >= 48 && ch <= 57) return (int)(ch - 48);
+    if (ch >= 97 && ch <= 102) return (int)(ch - 97 + 10);
+    if (ch >= 65 && ch <= 70) return (int)(ch - 65 + 10);
+    return -1;
+}
+
+static int mjr_parse_hex(struct __maiac_struct_MJRCompiler *c, unsigned int digits, unsigned int *out_cp)
+{
+    unsigned int val;
+    unsigned int i;
+    int d;
+    if (c->pos + digits > c->pat_len) return 0;
+    val = 0U;
+    for (i = 0U; i < digits; i++) {
+        d = mjr_hex_val(c->pat[c->pos + i]);
+        if (d < 0) return 0;
+        val = (val << 4U) | (unsigned int)d;
+    }
+    c->pos += digits;
+    *out_cp = val;
+    return 1;
+}
+
+static unsigned int mjr_parse_escaped_char(struct __maiac_struct_MJRCompiler *c, int in_class, int *is_shorthand, unsigned char *shorthand_kind)
+{
+    unsigned char ch;
+    unsigned int cp;
+    unsigned int val;
+    unsigned int count;
+    *is_shorthand = 0;
+    *shorthand_kind = 0;
+    if (c->pos >= c->pat_len) {
+        c->error = 1;
+        return 0U;
+    }
+    ch = c->pat[c->pos++];
+    switch (ch) {
+        case 100: case 68:
+        case 119: case 87:
+        case 115: case 83:
+            *is_shorthand = 1;
+            *shorthand_kind = ch;
+            return 0U;
+        case 110: return 10U;
+        case 114: return 13U;
+        case 116: return 9U;
+        case 102: return 12U;
+        case 118: return 11U;
+        case 98:
+            if (in_class) return 8U;
+            *is_shorthand = 1;
+            *shorthand_kind = 98;
+            return 0U;
+        case 66:
+            if (!in_class) {
+                *is_shorthand = 1;
+                *shorthand_kind = 66;
+                return 0U;
+            }
+            return (unsigned int)66;
+        case 120:
+            if (mjr_parse_hex(c, 2U, &cp)) return cp;
+            return (unsigned int)120;
+        case 117:
+            if (mjr_parse_hex(c, 4U, &cp)) return cp;
+            return (unsigned int)117;
+        case 48: case 49: case 50: case 51:
+        case 52: case 53: case 54: case 55:
+            val = (unsigned int)(ch - 48);
+            count = 1U;
+            while (count < 3U && c->pos < c->pat_len) {
+                unsigned char next_ch = c->pat[c->pos];
+                if (next_ch >= 48 && next_ch <= 55) {
+                    unsigned int cand = val * 8U + (unsigned int)(next_ch - 48);
+                    if (cand > 255U) break;
+                    val = cand;
+                    c->pos++;
+                    count++;
+                } else {
+                    break;
+                }
+            }
+            return val;
+        default:
+            if (ch >= 128U) {
+                c->pos--;
+                c->pos = mjr_decode_utf8(c->pat, c->pat_len, c->pos, &cp);
+                return cp;
+            }
+            return (unsigned int)ch;
+    }
+}
+
+static void mjr_parse_class(struct __maiac_struct_MJRCompiler *c)
+{
+    int negated;
+    unsigned int range_start;
+    unsigned int range_count;
+    int has_prev_cp;
+    unsigned int prev_cp;
+    int pending_dash;
+
+    negated = 0;
+    if (c->pos < c->pat_len && c->pat[c->pos] == 94) {
+        negated = 1;
+        c->pos++;
+    }
+    range_start = c->re->range_len;
+    has_prev_cp = 0;
+    prev_cp = 0U;
+    pending_dash = 0;
+
+    while (c->pos < c->pat_len && c->pat[c->pos] != 93) {
+        int is_sh;
+        unsigned char sh_kind;
+        unsigned int cp;
+
+        if (c->pat[c->pos] == 45 && has_prev_cp && !pending_dash
+            && c->pos + 1U < c->pat_len && c->pat[c->pos + 1U] != 93) {
+            pending_dash = 1;
+            c->pos++;
+            continue;
+        }
+
+        if (c->pat[c->pos] == 92) {
+            c->pos++;
+            cp = mjr_parse_escaped_char(c, 1, &is_sh, &sh_kind);
+            if (c->error) return;
+        } else {
+            is_sh = 0;
+            sh_kind = 0;
+            c->pos = mjr_decode_utf8(c->pat, c->pat_len, c->pos, &cp);
+        }
+
+        if (is_sh) {
+            if (pending_dash) {
+                mjr_add_range(c, prev_cp, prev_cp);
+                mjr_add_range(c, (unsigned int)45, (unsigned int)45);
+                pending_dash = 0;
+            } else if (has_prev_cp) {
+                mjr_add_range(c, prev_cp, prev_cp);
+            }
+            mjr_add_shorthand_ranges(c, sh_kind);
+            has_prev_cp = 0;
+        } else if (pending_dash) {
+            if (prev_cp > cp) {
+                c->error = 1;
+                return;
+            }
+            mjr_add_range(c, prev_cp, cp);
+            has_prev_cp = 0;
+            pending_dash = 0;
+        } else {
+            if (has_prev_cp) {
+                mjr_add_range(c, prev_cp, prev_cp);
+            }
+            prev_cp = cp;
+            has_prev_cp = 1;
+        }
+    }
+
+    if (c->pos >= c->pat_len || c->pat[c->pos] != 93) {
+        c->error = 1;
+        return;
+    }
+    c->pos++;
+
+    if (has_prev_cp) {
+        mjr_add_range(c, prev_cp, prev_cp);
+    }
+    if (pending_dash) {
+        mjr_add_range(c, (unsigned int)45, (unsigned int)45);
+    }
+
+    range_count = c->re->range_len - range_start;
+    mjr_emit(c, negated ? MJR_NOT_CLASS : MJR_CLASS, range_start, range_count);
+}
+
+static int mjr_parse_alt(struct __maiac_struct_MJRCompiler *c);
+
+static void mjr_parse_atom(struct __maiac_struct_MJRCompiler *c)
+{
+    unsigned char ch;
+    unsigned int cp;
+    int is_sh;
+    unsigned char sh_kind;
+
+    if (c->pos >= c->pat_len) return;
+    ch = c->pat[c->pos];
+
+    if (ch == 94) {
+        c->pos++;
+        mjr_emit(c, MJR_ANCHOR_START, 0U, 0U);
+        return;
+    }
+    if (ch == 36) {
+        c->pos++;
+        mjr_emit(c, MJR_ANCHOR_END, 0U, 0U);
+        return;
+    }
+    if (ch == 46) {
+        c->pos++;
+        mjr_emit(c, MJR_ANY, 0U, 0U);
+        return;
+    }
+    if (ch == 91) {
+        c->pos++;
+        mjr_parse_class(c);
+        return;
+    }
+    if (ch == 40) {
+        int kind;
+        unsigned int cap_idx;
+        int look_insn;
+        c->pos++;
+        kind = 0;                                                                     
+        cap_idx = 0U;
+        look_insn = -1;
+        if (c->pos < c->pat_len && c->pat[c->pos] == 63) {
+            c->pos++;
+            if (c->pos >= c->pat_len) { c->error = 1; return; }
+            if (c->pat[c->pos] == 58) {
+                kind = 1;
+                c->pos++;
+            } else if (c->pat[c->pos] == 61) {
+                kind = 2;
+                c->pos++;
+            } else if (c->pat[c->pos] == 33) {
+                kind = 3;
+                c->pos++;
+            } else {
+                c->error = 1;
+                return;
+            }
+        }
+        if (kind == 0) {
+            if (c->re->capture_count < (32)) {
+                cap_idx = c->re->capture_count++;
+                mjr_emit(c, MJR_SAVE, cap_idx * 2U, 0U);
+            } else {
+                kind = 1;
+            }
+        } else if (kind == 2 || kind == 3) {
+            int jmp_over = mjr_emit(c, MJR_JUMP, 0U, 0U);
+            unsigned int sub_entry = c->re->code_len;
+            if (mjr_parse_alt(c) < 0) return;
+            if (c->pos >= c->pat_len || c->pat[c->pos] != 41) {
+                c->error = 1;
+                return;
+            }
+            c->pos++;
+            mjr_emit(c, MJR_MATCH, 0U, 0U);
+            c->re->code[jmp_over].a = c->re->code_len;
+            look_insn = mjr_emit(
+                c,
+                kind == 2 ? MJR_LOOKAHEAD_POS : MJR_LOOKAHEAD_NEG,
+                sub_entry,
+                0U
+            );
+            (void)look_insn;
+            return;
+        }
+
+        if (mjr_parse_alt(c) < 0) return;
+        if (c->pos >= c->pat_len || c->pat[c->pos] != 41) {
+            c->error = 1;
+            return;
+        }
+        c->pos++;
+        if (kind == 0) {
+            mjr_emit(c, MJR_SAVE, cap_idx * 2U + 1U, 0U);
+        }
+        return;
+    }
+
+    if (ch == 92) {
+        c->pos++;
+        cp = mjr_parse_escaped_char(c, 0, &is_sh, &sh_kind);
+        if (c->error) return;
+        if (is_sh) {
+            if (sh_kind == 98) {
+                mjr_emit(c, MJR_WORD_BOUND, 0U, 0U);
+            } else if (sh_kind == 66) {
+                mjr_emit(c, MJR_NOT_WORD_BOUND, 0U, 0U);
+            } else {
+                unsigned int rstart = c->re->range_len;
+                mjr_add_shorthand_ranges(c, sh_kind);
+                mjr_emit(c, MJR_CLASS, rstart, c->re->range_len - rstart);
+            }
+        } else {
+            mjr_emit(c, MJR_CHAR, cp, 0U);
+        }
+        return;
+    }
+
+    c->pos = mjr_decode_utf8(c->pat, c->pat_len, c->pos, &cp);
+    mjr_emit(c, MJR_CHAR, cp, 0U);
+}
+
+static int mjr_parse_brace_quant(struct __maiac_struct_MJRCompiler *c, unsigned int *out_min, int *out_has_max, unsigned int *out_max)
+{
+    unsigned int save_pos;
+    unsigned int min_v;
+    unsigned int max_v;
+    save_pos = c->pos;
+    if (c->pos >= c->pat_len || c->pat[c->pos] != 123) return 0;
+    c->pos++;
+    if (c->pos >= c->pat_len || c->pat[c->pos] < 48 || c->pat[c->pos] > 57) {
+        c->pos = save_pos;
+        return 0;
+    }
+    min_v = 0U;
+    while (c->pos < c->pat_len && c->pat[c->pos] >= 48 && c->pat[c->pos] <= 57) {
+        min_v = min_v * 10U + (unsigned int)(c->pat[c->pos++] - 48);
+        if (min_v > 256U) { c->pos = save_pos; return 0; }
+    }
+    if (c->pos < c->pat_len && c->pat[c->pos] == 125) {
+        c->pos++;
+        *out_min = min_v;
+        *out_has_max = 1;
+        *out_max = min_v;
+        return 1;
+    }
+    if (c->pos < c->pat_len && c->pat[c->pos] == 44) {
+        c->pos++;
+        if (c->pos < c->pat_len && c->pat[c->pos] == 125) {
+            c->pos++;
+            *out_min = min_v;
+            *out_has_max = 0;
+            *out_max = 0U;
+            return 1;
+        }
+        if (c->pos < c->pat_len && c->pat[c->pos] >= 48 && c->pat[c->pos] <= 57) {
+            max_v = 0U;
+            while (c->pos < c->pat_len && c->pat[c->pos] >= 48 && c->pat[c->pos] <= 57) {
+                max_v = max_v * 10U + (unsigned int)(c->pat[c->pos++] - 48);
+                if (max_v > 256U) { c->pos = save_pos; return 0; }
+            }
+            if (c->pos < c->pat_len && c->pat[c->pos] == 125 && max_v >= min_v) {
+                c->pos++;
+                *out_min = min_v;
+                *out_has_max = 1;
+                *out_max = max_v;
+                return 1;
+            }
+        }
+    }
+    c->pos = save_pos;
+    return 0;
+}
+
+static void mjr_clone_slice(struct __maiac_struct_MJRCompiler *c, unsigned int src_start, unsigned int src_end)
+{
+    unsigned int offset;
+    unsigned int i;
+    offset = c->re->code_len - src_start;
+    for (i = src_start; i < src_end; i++) {
+        struct __maiac_struct_MJRInsn insn = c->re->code[i];
+        if (insn.op == MJR_JUMP || insn.op == MJR_SPLIT || insn.op == MJR_LOOKAHEAD_POS || insn.op == MJR_LOOKAHEAD_NEG) {
+            if (insn.a >= src_start && insn.a <= src_end) insn.a += offset;
+        }
+        if (insn.op == MJR_SPLIT || insn.op == MJR_LOOP_CHECK) {
+            if (insn.b >= src_start && insn.b <= src_end) insn.b += offset;
+        }
+        mjr_emit(c, insn.op, insn.a, insn.b);
+    }
+}
+
+static void mjr_parse_quantified(struct __maiac_struct_MJRCompiler *c)
+{
+    unsigned int atom_start;
+    unsigned int atom_end;
+    int has_quant;
+    unsigned int qmin;
+    int qhas_max;
+    unsigned int qmax;
+    int lazy;
+
+    atom_start = c->re->code_len;
+    mjr_parse_atom(c);
+    if (c->error) return;
+    atom_end = c->re->code_len;
+
+    has_quant = 0;
+    qmin = 1U;
+    qhas_max = 1;
+    qmax = 1U;
+    lazy = 0;
+
+    if (c->pos < c->pat_len) {
+        unsigned char qch = c->pat[c->pos];
+        if (qch == 42) {
+            c->pos++;
+            has_quant = 1;
+            qmin = 0U;
+            qhas_max = 0;
+        } else if (qch == 43) {
+            c->pos++;
+            has_quant = 1;
+            qmin = 1U;
+            qhas_max = 0;
+        } else if (qch == 63) {
+            c->pos++;
+            has_quant = 1;
+            qmin = 0U;
+            qhas_max = 1;
+            qmax = 1U;
+        } else if (qch == 123) {
+            if (mjr_parse_brace_quant(c, &qmin, &qhas_max, &qmax)) {
+                has_quant = 1;
+            }
+        }
+    }
+
+    if (!has_quant) return;
+    if (c->pos < c->pat_len && c->pat[c->pos] == 63) {
+        lazy = 1;
+        c->pos++;
+    }
+
+    if (qmin == 0U && qhas_max && qmax == 1U) {
+                     
+        unsigned int body_len = atom_end - atom_start;
+        unsigned int i;
+        int split_idx;
+        if (body_len == 0U) return;
+        mjr_emit(c, MJR_CHAR, 0U, 0U);                     
+        for (i = atom_end; i > atom_start; i--) {
+            struct __maiac_struct_MJRInsn insn = c->re->code[i - 1U];
+            if (insn.op == MJR_JUMP || insn.op == MJR_SPLIT || insn.op == MJR_LOOKAHEAD_POS || insn.op == MJR_LOOKAHEAD_NEG) {
+                insn.a += 1U;
+            }
+            if (insn.op == MJR_SPLIT || insn.op == MJR_LOOP_CHECK) {
+                insn.b += 1U;
+            }
+            c->re->code[i] = insn;
+        }
+        split_idx = (int)atom_start;
+        if (lazy) {
+            c->re->code[split_idx].op = MJR_SPLIT;
+            c->re->code[split_idx].a = atom_end + 1U;
+            c->re->code[split_idx].b = atom_start + 1U;
+        } else {
+            c->re->code[split_idx].op = MJR_SPLIT;
+            c->re->code[split_idx].a = atom_start + 1U;
+            c->re->code[split_idx].b = atom_end + 1U;
+        }
+        return;
+    }
+
+    if (qmin == 0U && !qhas_max) {
+                     
+        unsigned int body_len = atom_end - atom_start;
+        unsigned int i;
+        unsigned int loop_slot;
+        int split_idx;
+        if (body_len == 0U) return;
+        loop_slot = c->re->loop_count < (256) ? c->re->loop_count++ : ((256) - 1U);
+                                                                              
+        mjr_emit(c, MJR_CHAR, 0U, 0U);
+        mjr_emit(c, MJR_CHAR, 0U, 0U);
+        for (i = atom_end; i > atom_start; i--) {
+            struct __maiac_struct_MJRInsn insn = c->re->code[i - 1U];
+            if (insn.op == MJR_JUMP || insn.op == MJR_SPLIT || insn.op == MJR_LOOKAHEAD_POS || insn.op == MJR_LOOKAHEAD_NEG) {
+                insn.a += 2U;
+            }
+            if (insn.op == MJR_SPLIT || insn.op == MJR_LOOP_CHECK) {
+                insn.b += 2U;
+            }
+            c->re->code[i + 1U] = insn;
+        }
+        split_idx = (int)atom_start;
+        c->re->code[atom_start + 1U].op = MJR_LOOP_START;
+        c->re->code[atom_start + 1U].a = loop_slot;
+        c->re->code[atom_start + 1U].b = 0U;
+        mjr_emit(c, MJR_LOOP_CHECK, loop_slot, atom_start);
+        c->re->code[split_idx].op = MJR_SPLIT;
+        if (lazy) {
+            c->re->code[split_idx].a = c->re->code_len;
+            c->re->code[split_idx].b = atom_start + 1U;
+        } else {
+            c->re->code[split_idx].a = atom_start + 1U;
+            c->re->code[split_idx].b = c->re->code_len;
+        }
+        return;
+    }
+
+    if (qmin == 1U && !qhas_max) {
+                     
+        unsigned int body_len = atom_end - atom_start;
+        unsigned int i;
+        unsigned int loop_slot;
+        if (body_len == 0U) return;
+        loop_slot = c->re->loop_count < (256) ? c->re->loop_count++ : ((256) - 1U);
+                                                                               
+        mjr_emit(c, MJR_CHAR, 0U, 0U);
+        for (i = atom_end; i > atom_start; i--) {
+            struct __maiac_struct_MJRInsn insn = c->re->code[i - 1U];
+            if (insn.op == MJR_JUMP || insn.op == MJR_SPLIT || insn.op == MJR_LOOKAHEAD_POS || insn.op == MJR_LOOKAHEAD_NEG) {
+                insn.a += 1U;
+            }
+            if (insn.op == MJR_SPLIT || insn.op == MJR_LOOP_CHECK) {
+                insn.b += 1U;
+            }
+            c->re->code[i] = insn;
+        }
+        c->re->code[atom_start].op = MJR_LOOP_START;
+        c->re->code[atom_start].a = loop_slot;
+        c->re->code[atom_start].b = 0U;
+        if (lazy) {
+            int sp = mjr_emit(c, MJR_SPLIT, 0U, 0U);
+            int chk = mjr_emit(c, MJR_LOOP_CHECK, loop_slot, atom_start);
+            c->re->code[sp].a = c->re->code_len;
+            c->re->code[sp].b = (unsigned int)chk;
+        } else {
+            int sp = mjr_emit(c, MJR_SPLIT, 0U, 0U);
+            int chk = mjr_emit(c, MJR_LOOP_CHECK, loop_slot, atom_start);
+            c->re->code[sp].a = (unsigned int)chk;
+            c->re->code[sp].b = c->re->code_len;
+        }
+        return;
+    }
+
+                                     
+    {
+        unsigned int i;
+        if (qmin == 0U) {
+                                                                           
+            c->re->code_len = atom_start;
+        } else {
+            for (i = 1U; i < qmin; i++) {
+                mjr_clone_slice(c, atom_start, atom_end);
+            }
+        }
+        if (qhas_max) {
+            for (i = qmin; i < qmax; i++) {
+                int sp = mjr_emit(c, MJR_SPLIT, 0U, 0U);
+                unsigned int bstart = c->re->code_len;
+                mjr_clone_slice(c, atom_start, atom_end);
+                if (lazy) {
+                    c->re->code[sp].a = c->re->code_len;
+                    c->re->code[sp].b = bstart;
+                } else {
+                    c->re->code[sp].a = bstart;
+                    c->re->code[sp].b = c->re->code_len;
+                }
+            }
+        } else {
+                                         
+            unsigned int loop_slot = c->re->loop_count < (256) ? c->re->loop_count++ : ((256) - 1U);
+            int sp = mjr_emit(c, MJR_SPLIT, 0U, 0U);
+            unsigned int lstart = (unsigned int)mjr_emit(c, MJR_LOOP_START, loop_slot, 0U);
+            mjr_clone_slice(c, atom_start, atom_end);
+            mjr_emit(c, MJR_LOOP_CHECK, loop_slot, (unsigned int)sp);
+            if (lazy) {
+                c->re->code[sp].a = c->re->code_len;
+                c->re->code[sp].b = lstart;
+            } else {
+                c->re->code[sp].a = lstart;
+                c->re->code[sp].b = c->re->code_len;
+            }
+        }
+    }
+}
+
+static void mjr_parse_seq(struct __maiac_struct_MJRCompiler *c)
+{
+    while (c->pos < c->pat_len && !c->error) {
+        unsigned char ch = c->pat[c->pos];
+        if (ch == 124 || ch == 41) break;
+        if (ch == 42 || ch == 43 || ch == 63) {
+            c->error = 1;
+            return;
+        }
+        mjr_parse_quantified(c);
+    }
+}
+
+static int mjr_parse_alt(struct __maiac_struct_MJRCompiler *c)
+{
+    unsigned int branch_start;
+    int split_idx;
+    if (c->depth >= (128)) {
+        c->error = 1;
+        return -1;
+    }
+    c->depth++;
+    branch_start = c->re->code_len;
+    mjr_parse_seq(c);
+    if (c->error) {
+        c->depth--;
+        return -1;
+    }
+
+    while (c->pos < c->pat_len && c->pat[c->pos] == 124) {
+        unsigned int i;
+        unsigned int seq_end;
+        int jmp_end;
+        c->pos++;
+        seq_end = c->re->code_len;
+                                              
+        mjr_emit(c, MJR_CHAR, 0U, 0U);
+        for (i = seq_end; i > branch_start; i--) {
+            struct __maiac_struct_MJRInsn insn = c->re->code[i - 1U];
+            if (insn.op == MJR_JUMP || insn.op == MJR_SPLIT || insn.op == MJR_LOOKAHEAD_POS || insn.op == MJR_LOOKAHEAD_NEG) {
+                insn.a += 1U;
+            }
+            if (insn.op == MJR_SPLIT || insn.op == MJR_LOOP_CHECK) {
+                insn.b += 1U;
+            }
+            c->re->code[i] = insn;
+        }
+        split_idx = (int)branch_start;
+        jmp_end = mjr_emit(c, MJR_JUMP, 0U, 0U);
+        c->re->code[split_idx].op = MJR_SPLIT;
+        c->re->code[split_idx].a = branch_start + 1U;
+        c->re->code[split_idx].b = c->re->code_len;
+        mjr_parse_seq(c);
+        if (c->error) {
+            c->depth--;
+            return -1;
+        }
+        c->re->code[jmp_end].a = c->re->code_len;
+    }
+
+    c->depth--;
+    return 0;
+}
+
+struct MaiaJsRegex *maia_js_regex_compile(const char *pattern, const char *flags)
+{
+    struct MaiaJsRegex *re;
+    struct __maiac_struct_MJRCompiler c;
+    unsigned int i;
+
+    if (!pattern) return 0;
+    re = (struct MaiaJsRegex *)(mjr_calloc_impl)(1U, sizeof(struct MaiaJsRegex));
+    if (!re) return 0;
+    re->capture_count = 1U;                             
+
+    if (flags) {
+        for (i = 0U; flags[i] != 0; i++) {
+            if (flags[i] == 103) re->flag_global = 1;
+            else if (flags[i] == 105) re->flag_icase = 1;
+            else if (flags[i] == 109) re->flag_multiline = 1;
+            else if (flags[i] == 115) re->flag_dotall = 1;
+        }
+    }
+
+    (mjr_memset_impl)(&c, 0, sizeof(c));
+    c.re = re;
+    c.pat = (const unsigned char *)pattern;
+    c.pat_len = (unsigned int)(mjr_strlen_impl)(pattern);
+
+    mjr_emit(&c, MJR_SAVE, 0U, 0U);
+    if (mjr_parse_alt(&c) < 0 || c.error || c.pos != c.pat_len) {
+        maia_js_regex_free(re);
+        return 0;
+    }
+    mjr_emit(&c, MJR_SAVE, 1U, 0U);
+    mjr_emit(&c, MJR_MATCH, 0U, 0U);
+
+    if (!re->flag_multiline && re->code_len >= 2U && re->code[1].op == MJR_ANCHOR_START) {
+        re->anchored_start = 1;
+    }
+
+    return re;
+}
+
+void maia_js_regex_free(struct MaiaJsRegex *re)
+{
+    if (!re) return;
+    if (re->code) (mjr_free_impl)(re->code);
+    if (re->ranges) (mjr_free_impl)(re->ranges);
+    (mjr_free_impl)(re);
+}
+
+int maia_js_regex_is_global(const struct MaiaJsRegex *re)
+{
+    return re ? re->flag_global : 0;
+}
+
+static int mjr_match_class(const struct MaiaJsRegex *re, unsigned int rstart, unsigned int rcount,
+                           unsigned int cp, int negated)
+{
+    unsigned int i;
+    unsigned int folded;
+    int hit;
+    hit = 0;
+    folded = re->flag_icase ? mjr_tolower(cp) : cp;
+    for (i = 0U; i < rcount; i++) {
+        struct __maiac_struct_MJRRange r = re->ranges[rstart + i];
+        if (cp >= r.first && cp <= r.last) {
+            hit = 1;
+            break;
+        }
+        if (re->flag_icase) {
+            unsigned int rf = mjr_tolower(r.first);
+            unsigned int rl = mjr_tolower(r.last);
+            if (rf <= rl && folded >= rf && folded <= rl) {
+                hit = 1;
+                break;
+            }
+        }
+    }
+    return negated ? !hit : hit;
+}
+
+static struct __maiac_struct_MJRFrame *mjr_vm_stack = 0;
+static unsigned int mjr_vm_stack_cap = 0U;
+
+static int mjr_ensure_vm_stack(unsigned int needed)
+{
+    unsigned int next_cap;
+    struct __maiac_struct_MJRFrame *grown;
+    if (needed <= mjr_vm_stack_cap) return 1;
+    if (needed > 65536U) return 0;
+    next_cap = mjr_vm_stack_cap ? mjr_vm_stack_cap : 512U;
+    while (next_cap < needed) next_cap *= 2U;
+    grown = (struct __maiac_struct_MJRFrame *)mjr_realloc(
+        mjr_vm_stack,
+        (unsigned int)mjr_vm_stack_cap * sizeof(struct __maiac_struct_MJRFrame),
+        (unsigned int)next_cap * sizeof(struct __maiac_struct_MJRFrame)
+    );
+    if (!grown) return 0;
+    mjr_vm_stack = grown;
+    mjr_vm_stack_cap = next_cap;
+    return 1;
+}
+
+static int mjr_run_vm(const struct MaiaJsRegex *re, const unsigned char *input,
+                      unsigned int len, unsigned int entry_pc,
+                      unsigned int start_pos, int look_depth,
+                      unsigned int stack_base,
+                      unsigned int *cap_start, unsigned int *cap_end,
+                      unsigned char *cap_matched)
+{
+    unsigned int sp;
+    unsigned int pc;
+    unsigned int pos;
+    unsigned int steps;
+    unsigned int loop_pos[(256)];
+
+    if (look_depth > (16)) return 0;
+    if (!mjr_ensure_vm_stack(stack_base + 64U)) return 0;
+
+    sp = stack_base;
+    pc = entry_pc;
+    pos = start_pos;
+    steps = 0U;
+    (mjr_memset_impl)(loop_pos, 0, sizeof(loop_pos));
+
+    for (;;) {
+        struct __maiac_struct_MJRInsn insn;
+        if (++steps > (2000000U)) {
+            return 0;
+        }
+        insn = re->code[pc];
+        switch (insn.op) {
+            case MJR_MATCH:
+                return 1;
+
+            case MJR_CHAR: {
+                unsigned int cp;
+                unsigned int next_pos;
+                if (pos >= len) goto backtrack;
+                next_pos = mjr_decode_utf8(input, len, pos, &cp);
+                if (re->flag_icase) {
+                    if (mjr_tolower(cp) != mjr_tolower(insn.a)) goto backtrack;
+                } else {
+                    if (cp != insn.a) goto backtrack;
+                }
+                pos = next_pos;
+                pc++;
+                break;
+            }
+
+            case MJR_ANY: {
+                unsigned int cp;
+                unsigned int next_pos;
+                if (pos >= len) goto backtrack;
+                next_pos = mjr_decode_utf8(input, len, pos, &cp);
+                if (!re->flag_dotall && mjr_is_newline(cp)) goto backtrack;
+                pos = next_pos;
+                pc++;
+                break;
+            }
+
+            case MJR_CLASS:
+            case MJR_NOT_CLASS: {
+                unsigned int cp;
+                unsigned int next_pos;
+                if (pos >= len) goto backtrack;
+                next_pos = mjr_decode_utf8(input, len, pos, &cp);
+                if (!mjr_match_class(re, insn.a, insn.b, cp, insn.op == MJR_NOT_CLASS)) {
+                    goto backtrack;
+                }
+                pos = next_pos;
+                pc++;
+                break;
+            }
+
+            case MJR_ANCHOR_START: {
+                if (pos != 0U) {
+                    unsigned int prev_cp;
+                    if (!re->flag_multiline) goto backtrack;
+                    mjr_prev_utf8(input, pos, &prev_cp);
+                    if (!mjr_is_newline(prev_cp)) goto backtrack;
+                }
+                pc++;
+                break;
+            }
+
+            case MJR_ANCHOR_END: {
+                if (pos != len) {
+                    unsigned int next_cp;
+                    if (!re->flag_multiline) goto backtrack;
+                    mjr_decode_utf8(input, len, pos, &next_cp);
+                    if (!mjr_is_newline(next_cp)) goto backtrack;
+                }
+                pc++;
+                break;
+            }
+
+            case MJR_WORD_BOUND:
+            case MJR_NOT_WORD_BOUND: {
+                int left_w = 0;
+                int right_w = 0;
+                if (pos > 0U) {
+                    unsigned int prev_cp;
+                    mjr_prev_utf8(input, pos, &prev_cp);
+                    left_w = mjr_is_word_char(prev_cp);
+                }
+                if (pos < len) {
+                    unsigned int next_cp;
+                    mjr_decode_utf8(input, len, pos, &next_cp);
+                    right_w = mjr_is_word_char(next_cp);
+                }
+                if (insn.op == MJR_WORD_BOUND) {
+                    if (left_w == right_w) goto backtrack;
+                } else {
+                    if (left_w != right_w) goto backtrack;
+                }
+                pc++;
+                break;
+            }
+
+            case MJR_JUMP:
+                pc = insn.a;
+                break;
+
+            case MJR_SPLIT: {
+                if (!mjr_ensure_vm_stack(sp + 1U)) {
+                    return 0;
+                }
+                mjr_vm_stack[sp].pc = insn.b;
+                mjr_vm_stack[sp].pos = pos;
+                (mjr_memcpy_impl)(mjr_vm_stack[sp].cap_start, cap_start, sizeof(mjr_vm_stack[sp].cap_start));
+                (mjr_memcpy_impl)(mjr_vm_stack[sp].cap_end, cap_end, sizeof(mjr_vm_stack[sp].cap_end));
+                (mjr_memcpy_impl)(mjr_vm_stack[sp].cap_matched, cap_matched, sizeof(mjr_vm_stack[sp].cap_matched));
+                sp++;
+                pc = insn.a;
+                break;
+            }
+
+            case MJR_SAVE: {
+                unsigned int g = insn.a >> 1U;
+                if (g < (32)) {
+                    if ((insn.a & 1U) == 0U) {
+                        cap_start[g] = pos;
+                    } else {
+                        cap_end[g] = pos;
+                        cap_matched[g] = 1U;
+                    }
+                }
+                pc++;
+                break;
+            }
+
+            case MJR_LOOKAHEAD_POS: {
+                if (!mjr_run_vm(re, input, len, insn.a, pos, look_depth + 1, sp,
+                                cap_start, cap_end, cap_matched)) {
+                    goto backtrack;
+                }
+                pc++;
+                break;
+            }
+
+            case MJR_LOOKAHEAD_NEG: {
+                unsigned int saved_s[(32)];
+                unsigned int saved_e[(32)];
+                unsigned char saved_m[(32)];
+                (mjr_memcpy_impl)(saved_s, cap_start, sizeof(saved_s));
+                (mjr_memcpy_impl)(saved_e, cap_end, sizeof(saved_e));
+                (mjr_memcpy_impl)(saved_m, cap_matched, sizeof(saved_m));
+                if (mjr_run_vm(re, input, len, insn.a, pos, look_depth + 1, sp,
+                               saved_s, saved_e, saved_m)) {
+                    goto backtrack;
+                }
+                pc++;
+                break;
+            }
+
+            case MJR_LOOP_START:
+                loop_pos[insn.a] = pos;
+                pc++;
+                break;
+
+            case MJR_LOOP_CHECK:
+                if (pos > loop_pos[insn.a]) {
+                    pc = insn.b;
+                } else {
+                    pc++;
+                }
+                break;
+
+            default:
+                goto backtrack;
+        }
+        continue;
+
+    backtrack:
+        if (sp <= stack_base) {
+            return 0;
+        }
+        sp--;
+        pc = mjr_vm_stack[sp].pc;
+        pos = mjr_vm_stack[sp].pos;
+        (mjr_memcpy_impl)(cap_start, mjr_vm_stack[sp].cap_start, sizeof(mjr_vm_stack[sp].cap_start));
+        (mjr_memcpy_impl)(cap_end, mjr_vm_stack[sp].cap_end, sizeof(mjr_vm_stack[sp].cap_end));
+        (mjr_memcpy_impl)(cap_matched, mjr_vm_stack[sp].cap_matched, sizeof(mjr_vm_stack[sp].cap_matched));
+    }
+}
+
+int maia_js_regex_exec_utf8(const struct MaiaJsRegex *re, const char *input,
+                            unsigned int byte_offset, struct MaiaJsRegexMatch *out)
+{
+    const unsigned char *s;
+    unsigned int len;
+    unsigned int pos;
+    unsigned int cp;
+
+    if (!re || !input || !out) return 0;
+    (mjr_memset_impl)(out, 0, sizeof(*out));
+    out->capture_count = re->capture_count;
+    s = (const unsigned char *)input;
+    len = (unsigned int)(mjr_strlen_impl)(input);
+
+    if (byte_offset > len) return 0;
+
+    if (re->anchored_start) {
+        if (byte_offset != 0U) return 0;
+        if (mjr_run_vm(re, s, len, 0U, 0U, 0, 0U, out->cap_start, out->cap_end, out->cap_matched)) {
+            out->matched = 1;
+            out->start_byte = out->cap_start[0];
+            out->end_byte = out->cap_end[0];
+            out->start_utf16 = 0U;
+            return 1;
+        }
+        return 0;
+    }
+
+    pos = byte_offset;
+    for (;;) {
+        (mjr_memset_impl)(out->cap_start, 0, sizeof(out->cap_start));
+        (mjr_memset_impl)(out->cap_end, 0, sizeof(out->cap_end));
+        (mjr_memset_impl)(out->cap_matched, 0, sizeof(out->cap_matched));
+        if (mjr_run_vm(re, s, len, 0U, pos, 0, 0U, out->cap_start, out->cap_end, out->cap_matched)) {
+            out->matched = 1;
+            out->start_byte = out->cap_start[0];
+            out->end_byte = out->cap_end[0];
+            out->start_utf16 = (out->start_byte > 0U) ? mjr_utf16_offset(s, out->start_byte) : 0U;
+            return 1;
+        }
+        if (pos >= len) break;
+        pos = mjr_decode_utf8(s, len, pos, &cp);
+    }
+
+    return 0;
+}
+
+int maia_js_regex_test_utf8(const struct MaiaJsRegex *re, const char *input)
+{
+    struct MaiaJsRegexMatch m;
+    return maia_js_regex_exec_utf8(re, input, 0U, &m);
+}
+
+typedef struct __maiac_struct_MJRStrBuf {
+    char *data;
+    unsigned int len;
+    unsigned int cap;
+} MJRStrBuf;
+
+static void mjr_buf_append(struct __maiac_struct_MJRStrBuf *sb, const char *data, unsigned int data_len)
+{
+    unsigned int needed;
+    if (data_len == 0U) return;
+    needed = sb->len + data_len + 1U;
+    if (needed > sb->cap) {
+        unsigned int new_cap = (sb->cap == 0U) ? 64U : sb->cap;
+        char *grown;
+        while (new_cap < needed) new_cap *= 2U;
+        grown = (char *)mjr_realloc(sb->data, (unsigned int)sb->cap, (unsigned int)new_cap);
+        if (!grown) return;
+        sb->data = grown;
+        sb->cap = new_cap;
+    }
+    (mjr_memcpy_impl)(sb->data + sb->len, data, data_len);
+    sb->len += data_len;
+    sb->data[sb->len] = 0;
+}
+
+static void mjr_append_replacement(struct __maiac_struct_MJRStrBuf *sb,
+                                   const char *input, unsigned int input_len,
+                                   const struct MaiaJsRegexMatch *m, const char *repl)
+{
+    unsigned int i;
+    unsigned int repl_len;
+    repl_len = (unsigned int)(mjr_strlen_impl)(repl);
+    for (i = 0U; i < repl_len; i++) {
+        if (repl[i] == 36 && i + 1U < repl_len) {
+            char next = repl[i + 1U];
+            if (next == 36) {
+                mjr_buf_append(sb, "$", 1U);
+                i++;
+                continue;
+            }
+            if (next == 38) {
+                mjr_buf_append(sb, input + m->start_byte, m->end_byte - m->start_byte);
+                i++;
+                continue;
+            }
+            if (next == 96) {
+                mjr_buf_append(sb, input, m->start_byte);
+                i++;
+                continue;
+            }
+            if (next == 39) {
+                mjr_buf_append(sb, input + m->end_byte, input_len - m->end_byte);
+                i++;
+                continue;
+            }
+            if (next >= 49 && next <= 57) {
+                unsigned int idx = (unsigned int)(next - 48);
+                if (i + 2U < repl_len && repl[i + 2U] >= 48 && repl[i + 2U] <= 57) {
+                    unsigned int two = idx * 10U + (unsigned int)(repl[i + 2U] - 48);
+                    if (two < m->capture_count) {
+                        idx = two;
+                        i++;
+                    }
+                }
+                if (idx < m->capture_count) {
+                    if (m->cap_matched[idx]) {
+                        mjr_buf_append(sb, input + m->cap_start[idx],
+                                       m->cap_end[idx] - m->cap_start[idx]);
+                    }
+                    i++;
+                    continue;
+                }
+            }
+        }
+        mjr_buf_append(sb, repl + i, 1U);
+    }
+}
+
+char *maia_js_regex_replace_utf8(const struct MaiaJsRegex *re, const char *input,
+                                 const char *replacement)
+{
+    unsigned int input_len;
+    const char *repl;
+    struct __maiac_struct_MJRStrBuf sb;
+    unsigned int pos;
+    struct MaiaJsRegexMatch m;
+
+    if (!input) return 0;
+    input_len = (unsigned int)(mjr_strlen_impl)(input);
+    repl = replacement ? replacement : "";
+    sb.cap = input_len + 32U;
+    sb.data = (char *)(mjr_malloc_impl)((unsigned int)sb.cap);
+    if (!sb.data) return 0;
+    sb.data[0] = 0;
+    sb.len = 0U;
+
+    if (!re) {
+        mjr_buf_append(&sb, input, input_len);
+        return sb.data;
+    }
+
+    pos = 0U;
+    while (maia_js_regex_exec_utf8(re, input, pos, &m)) {
+        if (m.start_byte > pos) {
+            mjr_buf_append(&sb, input + pos, m.start_byte - pos);
+        }
+        mjr_append_replacement(&sb, input, input_len, &m, repl);
+        if (!re->flag_global) {
+            pos = m.end_byte;
+            break;
+        }
+        if (m.end_byte == pos) {
+            unsigned int cp;
+            if (pos >= input_len) {
+                pos = input_len;
+                break;
+            }
+            pos = mjr_decode_utf8((const unsigned char *)input, input_len, pos, &cp);
+            mjr_buf_append(&sb, input + m.end_byte, pos - m.end_byte);
+        } else {
+            pos = m.end_byte;
+        }
+    }
+
+    if (pos < input_len) {
+        mjr_buf_append(&sb, input + pos, input_len - pos);
+    }
+    return sb.data;
+}
+
+void* maia_runtime_alloc_value__iiii(int tag, int a, int b, int c);
+int maia_runtime_value_set_index__pvil(void* value, int index, long element_value);
+int maia_runtime_value_set_property__pvpvl(void* value, char* key, long property_value);
+typedef struct __maiac_struct_MaiaJsRegexCacheEntry {
+  const char* pat;
+  const char* flags;
+  struct MaiaJsRegex* re;
+} MaiaJsRegexCacheEntry;
+
+static struct __maiac_struct_MaiaJsRegexCacheEntry mjr_cache[(1024)];
+static unsigned int mjr_cache_len = 0;
+static char* mjr_strdup_maia(const char* s, unsigned int len) {
+  char* out = (char*)__malloc((unsigned long)(len + 1));
+  unsigned int i;
+  if (!out) return 0;
+  for (i = 0; i < len; i++) out[i] = s[i];
+  out[len] = 0;
+  return out;
+}
+void* __maiaregex__new(const char* pat, const char* flags) {
+  unsigned int i;
+  const char* p = pat ? pat : "";
+  const char* f = flags ? flags : "";
+  struct MaiaJsRegex* re;
+  for (i = 0; i < mjr_cache_len; i++) {
+    if ((mjr_cache[i].pat == p || strcmp(mjr_cache[i].pat, p) == 0) &&
+        (mjr_cache[i].flags == f || strcmp(mjr_cache[i].flags, f) == 0)) {
+      return (void*)mjr_cache[i].re;
+    }
+  }
+  re = maia_js_regex_compile(p, f);
+  if (re && mjr_cache_len < (1024)) {
+    mjr_cache[mjr_cache_len].pat = mjr_strdup_maia(p, strlen(p));
+    mjr_cache[mjr_cache_len].flags = mjr_strdup_maia(f, strlen(f));
+    mjr_cache[mjr_cache_len].re = re;
+    mjr_cache_len++;
+  }
+  return (void*)re;
+}
+int __maiaregex__test(void* re_ptr, const char* str) {
+  if (!re_ptr || !str) return 0;
+  return maia_js_regex_test_utf8((const struct MaiaJsRegex*)re_ptr, str);
+}
+const char* __maiaregex__replace(const char* str, void* re_ptr, const char* repl) {
+  char* out;
+  if (!str) return "";
+  if (!re_ptr) return str;
+  out = maia_js_regex_replace_utf8((const struct MaiaJsRegex*)re_ptr, str, repl ? repl : "");
+  return out ? (const char*)out : str;
+}
+void* __maiaregex__match(const char* str, void* re_ptr) {
+  struct MaiaJsRegexMatch m;
+  void* arr;
+  unsigned int i;
+  if (!str || !re_ptr) return 0;
+  if (!maia_js_regex_exec_utf8((const struct MaiaJsRegex*)re_ptr, str, 0U, &m)) return 0;
+  arr = maia_runtime_alloc_value__iiii(2, (int)m.capture_count, 0, 0);
+  for (i = 0; i < m.capture_count; i++) {
+    if (m.cap_matched[i]) {
+      unsigned int clen = m.cap_end[i] - m.cap_start[i];
+      char* cstr = mjr_strdup_maia(str + m.cap_start[i], clen);
+      maia_runtime_value_set_index__pvil(arr, (int)i, (long)cstr);
+    } else {
+      maia_runtime_value_set_index__pvil(arr, (int)i, 0L);
+    }
+  }
+  maia_runtime_value_set_property__pvpvl(arr, (char*)"index", (long)m.start_utf16);
+  return arr;
+}
 extern void   __exc_push(void);
 extern void   __exc_pop(void);
 extern int    __exc_active(void);
@@ -93,10 +1655,10 @@ extern const char* __maia_str_slice(const char* p1, int p2, int p3, int p4);
 extern const char* __maia_array_join(void* p1, const char* p2);
 extern void* __maia_js_split(void* p1, long p2);
 extern void* __maia_js_pop(void* p1);
-extern void* __maiaregex__new(const char* p1, const char* p2);
-extern int __maiaregex__test(void* p1, const char* p2);
-extern const char* __maiaregex__replace(const char* p1, void* p2, const char* p3);
-extern void* __maiaregex__match(const char* p1, void* p2);
+
+
+
+
 extern void __require(const char* p1);
 extern const char* __String__fromCharCode(void* p1);
 extern double __Math__min(void* p1, void* p2);
