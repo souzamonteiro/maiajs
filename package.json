@@ -60,6 +60,7 @@
     "build:parser": "bash compiler/build.sh",
     "build:wasm": "bash tools/wasm/build_wasm.sh",
     "test:wasm": "node tools/wasm/run_wasm_tests.js",
+    "test:bootstrap": "node tools/wasm/test_bootstrap.js",
     "compile": "bin/webjs.sh",
     "dist:es8": "bash compiler/examples/build_test_dist.sh"
   },

@@ -2021,20 +2021,27 @@ function lowerExpressionValue(node, compileContext) {
     if (compileContext && parts.length > 1) {
       if (!Array.isArray(compileContext._preludeStatements)) compileContext._preludeStatements = [];
       const prelude = compileContext._preludeStatements;
-      if (compileContext._tplTempSeq == null) compileContext._tplTempSeq = 0;
-      const toTemp = (expr) => {
-        if (new RegExp("^\"(?:[^\"\\\\]|\\\\.)*\"$").test(expr.trim()) || new RegExp("^[a-zA-Z_][a-zA-Z0-9_]*$").test(expr.trim())) return expr;
-        const t = `__maia_tpl_${compileContext._tplTempSeq++}`;
-        prelude.push(`const char* ${t} = ${expr};`);
-        return t;
-      };
-      let acc = toTemp(parts[0]);
-      for (let i = 1; i < parts.length; i += 1) {
-        const rhs = toTemp(parts[i]);
-        const t = `__maia_tpl_${compileContext._tplTempSeq++}`;
-        prelude.push(`const char* ${t} = __maia_console_concat2(${acc}, ${rhs});`);
+      let tplSeq = (compileContext && compileContext._tplTempSeq > 0) ? compileContext._tplTempSeq : 0;
+      const resolvedParts = [];
+      for (let i = 0; i < parts.length; i += 1) {
+        const exprStr = String(parts[i]);
+        if (new RegExp("^\"(?:[^\"\\\\]|\\\\.)*\"$").test(exprStr.trim()) || new RegExp("^[a-zA-Z_][a-zA-Z0-9_]*$").test(exprStr.trim())) {
+          resolvedParts.push(exprStr);
+        } else {
+          const t = `__maia_tpl_${String(tplSeq)}`;
+          tplSeq += 1;
+          prelude.push(`const char* ${t} = ${exprStr};`);
+          resolvedParts.push(t);
+        }
+      }
+      let acc = resolvedParts[0];
+      for (let i = 1; i < resolvedParts.length; i += 1) {
+        const t = `__maia_tpl_${String(tplSeq)}`;
+        tplSeq += 1;
+        prelude.push(`const char* ${t} = __maia_console_concat2(${acc}, ${resolvedParts[i]});`);
         acc = t;
       }
+      compileContext._tplTempSeq = tplSeq;
       return acc;
     }
     let acc = parts[0];

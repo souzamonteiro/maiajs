@@ -591,10 +591,14 @@ function collectMutatedBindingNamesFromExpression(expressionNode) {
         });
       }
       const operatorValue = String(operatorToken && operatorToken.value || '').trim();
-      if (lhsIdentifier && lhsIdentifier.includes('.')) {
-        mutatedNames.add(lhsIdentifier.split('.')[0]);
-      } else if (lhsIdentifier && operatorValue && operatorValue !== '=') {
-        mutatedNames.add(lhsIdentifier);
+      if (lhsIdentifier) {
+        const lhsStr = String(lhsIdentifier);
+        const dotIdx = lhsStr.indexOf('.');
+        if (dotIdx >= 0) {
+          mutatedNames.add(lhsStr.slice(0, dotIdx));
+        } else if (operatorValue && operatorValue !== '=') {
+          mutatedNames.add(lhsStr);
+        }
       }
     }
   }

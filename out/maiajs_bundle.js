@@ -14752,6 +14752,11 @@ function buildScopeNode(node, parentScope, isProgram, isTopLevelDecl, state) {
     state.nextFnId += 1;
   }
 
+  const ownVars = new Set(params);
+  for (const localName of locals) {
+    ownVars.add(localName);
+  }
+
   const scope = {
     node,
     parentScope,
@@ -14763,7 +14768,7 @@ function buildScopeNode(node, parentScope, isProgram, isTopLevelDecl, state) {
     params,
     paramSet: new Set(params),
     locals,
-    ownVars: new Set([...params, ...locals]),
+    ownVars,
     directRefs,
     mutatedInSubtree,
     capturedByInner: new Set(),
@@ -25458,20 +25463,27 @@ function __expression_lowering__lowerExpressionValue(node, compileContext) {
     if (compileContext && parts.length > 1) {
       if (!Array.isArray(compileContext._preludeStatements)) compileContext._preludeStatements = [];
       const prelude = compileContext._preludeStatements;
-      if (compileContext._tplTempSeq == null) compileContext._tplTempSeq = 0;
-      const toTemp = (expr) => {
-        if (new RegExp("^\"(?:[^\"\\\\]|\\\\.)*\"$").test(expr.trim()) || new RegExp("^[a-zA-Z_][a-zA-Z0-9_]*$").test(expr.trim())) return expr;
-        const t = `__maia_tpl_${compileContext._tplTempSeq++}`;
-        prelude.push(`const char* ${t} = ${expr};`);
-        return t;
-      };
-      let acc = toTemp(parts[0]);
-      for (let i = 1; i < parts.length; i += 1) {
-        const rhs = toTemp(parts[i]);
-        const t = `__maia_tpl_${compileContext._tplTempSeq++}`;
-        prelude.push(`const char* ${t} = __maia_console_concat2(${acc}, ${rhs});`);
+      let tplSeq = (compileContext && compileContext._tplTempSeq > 0) ? compileContext._tplTempSeq : 0;
+      const resolvedParts = [];
+      for (let i = 0; i < parts.length; i += 1) {
+        const exprStr = String(parts[i]);
+        if (new RegExp("^\"(?:[^\"\\\\]|\\\\.)*\"$").test(exprStr.trim()) || new RegExp("^[a-zA-Z_][a-zA-Z0-9_]*$").test(exprStr.trim())) {
+          resolvedParts.push(exprStr);
+        } else {
+          const t = `__maia_tpl_${String(tplSeq)}`;
+          tplSeq += 1;
+          prelude.push(`const char* ${t} = ${exprStr};`);
+          resolvedParts.push(t);
+        }
+      }
+      let acc = resolvedParts[0];
+      for (let i = 1; i < resolvedParts.length; i += 1) {
+        const t = `__maia_tpl_${String(tplSeq)}`;
+        tplSeq += 1;
+        prelude.push(`const char* ${t} = __maia_console_concat2(${acc}, ${resolvedParts[i]});`);
         acc = t;
       }
+      compileContext._tplTempSeq = tplSeq;
       return acc;
     }
     let acc = parts[0];
@@ -33715,23 +33727,27 @@ function __cpp_codegen__generateCpp(inputPath, tree, hostCalls, compileContext) 
   const mathMinMaxDecls = (compileContext && compileContext.mathMinMaxHelpersUsed)
     ? "static double __maia_math_min2(double a, double b) { return a < b ? a : b; }\nstatic double __maia_math_max2(double a, double b) { return a > b ? a : b; }\n"
     : "";
-  const chainedJsDecls = (compileContext && compileContext.chainedJsRuntimeMethodsUsed && compileContext.chainedJsRuntimeMethodsUsed.size > 0)
-    ? Array.from(compileContext.chainedJsRuntimeMethodsUsed.entries()).map(([mName, maxArgs]) => {
-        if (mName === 'trim' && maxArgs === 0) {
-          return 'static const char* __maia_js_trim(void* raw) {\n  const char* s = (const char*)raw;\n  if (!s) { return ""; }\n  int len = 0;\n  while (s[len]) { len++; }\n  int start = 0;\n  while (start < len && (s[start] == \' \' || s[start] == \'\\t\' || s[start] == \'\\n\' || s[start] == \'\\r\')) { start++; }\n  int end = len;\n  while (end > start && (s[end - 1] == \' \' || s[end - 1] == \'\\t\' || s[end - 1] == \'\\n\' || s[end - 1] == \'\\r\')) { end--; }\n  int out_len = end - start;\n  char* out = new char[out_len + 1];\n  int i = 0;\n  for (i = 0; i < out_len; i++) { out[i] = s[start + i]; }\n  out[out_len] = 0;\n  return out;\n}\n';
-        }
-        if (mName === 'toUpperCase' && maxArgs === 0) {
-          return 'static const char* __maia_js_toUpperCase(void* raw) {\n  const char* s = (const char*)raw;\n  if (!s) { return ""; }\n  int len = 0;\n  while (s[len]) { len++; }\n  char* out = new char[len + 1];\n  int i = 0;\n  for (i = 0; i < len; i++) { char c = s[i]; out[i] = (c >= \'a\' && c <= \'z\') ? (char)(c - 32) : c; }\n  out[len] = 0;\n  return out;\n}\n';
-        }
-        if (mName === 'toLowerCase' && maxArgs === 0) {
-          return 'static const char* __maia_js_toLowerCase(void* raw) {\n  const char* s = (const char*)raw;\n  if (!s) { return ""; }\n  int len = 0;\n  while (s[len]) { len++; }\n  char* out = new char[len + 1];\n  int i = 0;\n  for (i = 0; i < len; i++) { char c = s[i]; out[i] = (c >= \'A\' && c <= \'Z\') ? (char)(c + 32) : c; }\n  out[len] = 0;\n  return out;\n}\n';
-        }
+  const chainedDeclParts = [];
+  if (compileContext && compileContext.chainedJsRuntimeMethodsUsed) {
+    for (const entry of compileContext.chainedJsRuntimeMethodsUsed) {
+      const mName = entry[0];
+      const maxArgs = entry[1];
+      if (mName === 'trim' && maxArgs === 0) {
+        chainedDeclParts.push('static const char* __maia_js_trim(void* raw) {\n  const char* s = (const char*)raw;\n  if (!s) { return ""; }\n  int len = 0;\n  while (s[len]) { len++; }\n  int start = 0;\n  while (start < len && (s[start] == \' \' || s[start] == \'\\t\' || s[start] == \'\\n\' || s[start] == \'\\r\')) { start++; }\n  int end = len;\n  while (end > start && (s[end - 1] == \' \' || s[end - 1] == \'\\t\' || s[end - 1] == \'\\n\' || s[end - 1] == \'\\r\')) { end--; }\n  int out_len = end - start;\n  char* out = new char[out_len + 1];\n  int i = 0;\n  for (i = 0; i < out_len; i++) { out[i] = s[start + i]; }\n  out[out_len] = 0;\n  return out;\n}\n');
+      } else if (mName === 'toUpperCase' && maxArgs === 0) {
+        chainedDeclParts.push('static const char* __maia_js_toUpperCase(void* raw) {\n  const char* s = (const char*)raw;\n  if (!s) { return ""; }\n  int len = 0;\n  while (s[len]) { len++; }\n  char* out = new char[len + 1];\n  int i = 0;\n  for (i = 0; i < len; i++) { char c = s[i]; out[i] = (c >= \'a\' && c <= \'z\') ? (char)(c - 32) : c; }\n  out[len] = 0;\n  return out;\n}\n');
+      } else if (mName === 'toLowerCase' && maxArgs === 0) {
+        chainedDeclParts.push('static const char* __maia_js_toLowerCase(void* raw) {\n  const char* s = (const char*)raw;\n  if (!s) { return ""; }\n  int len = 0;\n  while (s[len]) { len++; }\n  char* out = new char[len + 1];\n  int i = 0;\n  for (i = 0; i < len; i++) { char c = s[i]; out[i] = (c >= \'A\' && c <= \'Z\') ? (char)(c + 32) : c; }\n  out[len] = 0;\n  return out;\n}\n');
+      } else {
         const isStrRet = mName === 'trim' || mName === 'trimStart' || mName === 'trimEnd' || mName === 'toLowerCase' || mName === 'toUpperCase' || mName === 'charAt' || mName === 'repeat' || mName === 'padStart' || mName === 'padEnd' || mName === 'replaceAll';
         const retType = isStrRet ? 'const char*' : 'void*';
-        const params = ['void*', ...Array.from({ length: maxArgs }, () => 'long')].join(', ');
-        return `extern ${retType} __maia_js_${mName}(${params});\n`;
-      }).join('')
-    : "";
+        const paramParts = ['void*'];
+        for (let pi = 0; pi < maxArgs; pi += 1) paramParts.push('long');
+        chainedDeclParts.push(`extern ${retType} __maia_js_${mName}(${paramParts.join(', ')});\n`);
+      }
+    }
+  }
+  const chainedJsDecls = chainedDeclParts.join('');
     const regexHostDecls = (compileContext && compileContext.regexUsed)
     ? "extern void* __maiaregex__new(const char*, const char*);\nextern int __maiaregex__test(void*, const char*);\nextern const char* __maiaregex__replace(const char*, void*, const char*);\nextern void* __maiaregex__match(const char*, void*);\n"
     : "";
@@ -34393,10 +34409,14 @@ function collectMutatedBindingNamesFromExpression(expressionNode) {
         });
       }
       const operatorValue = String(operatorToken && operatorToken.value || '').trim();
-      if (lhsIdentifier && lhsIdentifier.includes('.')) {
-        mutatedNames.add(lhsIdentifier.split('.')[0]);
-      } else if (lhsIdentifier && operatorValue && operatorValue !== '=') {
-        mutatedNames.add(lhsIdentifier);
+      if (lhsIdentifier) {
+        const lhsStr = String(lhsIdentifier);
+        const dotIdx = lhsStr.indexOf('.');
+        if (dotIdx >= 0) {
+          mutatedNames.add(lhsStr.slice(0, dotIdx));
+        } else if (operatorValue && operatorValue !== '=') {
+          mutatedNames.add(lhsStr);
+        }
       }
     }
   }

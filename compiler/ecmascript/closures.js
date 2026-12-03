@@ -480,6 +480,11 @@ function buildScopeNode(node, parentScope, isProgram, isTopLevelDecl, state) {
     state.nextFnId += 1;
   }
 
+  const ownVars = new Set(params);
+  for (const localName of locals) {
+    ownVars.add(localName);
+  }
+
   const scope = {
     node,
     parentScope,
@@ -491,7 +496,7 @@ function buildScopeNode(node, parentScope, isProgram, isTopLevelDecl, state) {
     params,
     paramSet: new Set(params),
     locals,
-    ownVars: new Set([...params, ...locals]),
+    ownVars,
     directRefs,
     mutatedInSubtree,
     capturedByInner: new Set(),
