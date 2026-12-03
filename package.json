@@ -6,9 +6,10 @@
   "license": "Apache-2.0",
   "main": "compiler/ecmascript-compiler.js",
   "bin": {
-    "webjs": "bin/webjs.sh"
+    "webjs": "bin/webjs.js"
   },
   "files": [
+    "bin/webjs.js",
     "bin/webjs.sh",
     "compiler/ecmascript-compiler.js",
     "compiler/ecmascript-parser.js",
@@ -58,10 +59,10 @@
     "test:browser:promise-object": "bash compiler/examples/validate_es8_promise_object_browser.sh",
     "test:full": "npm run test && npm run test:suite:build && npm run test:suite:run && npm run test:course && npm run test:dist",
     "build:parser": "bash compiler/build.sh",
-    "build:wasm": "bash tools/wasm/build_wasm.sh",
+    "build:wasm": "node tools/wasm/build_wasm.js",
     "test:wasm": "node tools/wasm/run_wasm_tests.js",
     "test:bootstrap": "node tools/wasm/test_bootstrap.js",
-    "compile": "bin/webjs.sh",
+    "compile": "node bin/webjs.js",
     "dist:es8": "bash compiler/examples/build_test_dist.sh"
   },
   "repository": {
