@@ -14011,12 +14011,21 @@ function __ast_utils__walk(node, visit) {
     return;
   }
 
-  visit(node);
-
-  const children = node.children;
-  if (Array.isArray(children)) {
-    for (let i = 0; i < children.length; i += 1) {
-      __ast_utils__walk(children[i], visit);
+  const stack = [node];
+  let stackCount = 1;
+  while (stackCount > 0) {
+    const current = stack.pop();
+    stackCount -= 1;
+    if (!current || typeof current !== 'object') {
+      continue;
+    }
+    visit(current);
+    const children = current.children;
+    if (Array.isArray(children)) {
+      for (let i = children.length - 1; i >= 0; i -= 1) {
+        stack.push(children[i]);
+        stackCount += 1;
+      }
     }
   }
 }
@@ -14598,7 +14607,14 @@ function collectReferencedIdentifiersDirect(bodyNode, helpers) {
   const refs = new Set();
 
   function visit(node) {
-    if (!node || node.kind !== 'nonterminal') {
+    if (!node) return;
+    if (node.kind === 'terminal') {
+      if (node.token === 'TOKEN_this') {
+        refs.add('self');
+      }
+      return;
+    }
+    if (node.kind !== 'nonterminal') {
       return;
     }
     if (node.name === 'functionDeclaration'
@@ -14715,9 +14731,16 @@ function discoverNestedScopes(curr, isRoot, parentCallExpr, parentVarDeclName, s
     nextVarDeclName = parentVarDeclName;
   }
   const children = curr.children || [];
+  let prevClassName = state.currentClassName;
+  if (curr.name === 'classDeclaration') {
+    const bi = children.find((c) => c && c.kind === 'nonterminal' && (c.name === 'bindingIdentifier' || c.name === 'identifier'));
+    const clsName = bi ? ast_utils.findFirstIdentifierValue(bi) : null;
+    if (clsName) state.currentClassName = clsName;
+  }
   for (let i = 0; i < children.length; i += 1) {
     discoverNestedScopes(children[i], false, nextCallExpr, nextVarDeclName, scope, bodyOrNode, isProgram, state);
   }
+  state.currentClassName = prevClassName;
 }
 
 function buildScopeNode(node, parentScope, isProgram, isTopLevelDecl, state) {
@@ -14756,6 +14779,11 @@ function buildScopeNode(node, parentScope, isProgram, isTopLevelDecl, state) {
   for (const localName of locals) {
     ownVars.add(localName);
   }
+  let selfClassName = null;
+  if (!isProgram && node.name === 'methodDefinition' && state.currentClassName) {
+    ownVars.add('self');
+    selfClassName = state.currentClassName;
+  }
 
   const scope = {
     node,
@@ -14765,6 +14793,7 @@ function buildScopeNode(node, parentScope, isProgram, isTopLevelDecl, state) {
     isAsync: Boolean(node && (node.name === 'asyncArrowFunction' || node.name === 'asyncFunctionDeclaration' || node.name === 'asyncFunctionExpression')),
     fnId,
     selfName,
+    selfClassName,
     params,
     paramSet: new Set(params),
     locals,
@@ -14884,6 +14913,8 @@ function analyzeClosures(tree, compileContext, helpers) {
         name,
         defScope,
         isBoxed,
+        isThis: name === 'self' && Boolean(defScope.selfClassName),
+        className: name === 'self' ? (defScope.selfClassName || null) : null,
         slotIndex: captureList.length
       });
     }
@@ -23128,7 +23159,7 @@ function __literal_lambda_lowering__collectLambdaCaptureNames(node, compileConte
       return;
     }
 
-    if (current.name === 'propertyName') {
+    if (current.name === 'propertyName' || current.name === 'propertyIdentifierName') {
       return;
     }
 
@@ -26113,7 +26144,7 @@ function __runtime_emitters__emitSharedRuntimeFallbackHelpersCpp(tree, compileCo
       '  if (v && v->tag == 8 && property_key && strcmp(property_key, "length") == 0) { return (long)v->a; }'
     ] : []),
     '  if (v && property_key && (v->tag == 0x01000001 || v->tag == 0x01000002) && strcmp(property_key, "size") == 0) { return (long)v->a; }',
-    '  if (!v || !property_key || v->tag != 1) { return 0; }',
+    '  if (!v || !property_key || (v->tag != 1 && v->tag != 2)) { return 0; }',
     '  if (v->k1 && strcmp(v->k1, property_key) == 0) { return v->v1; }',
     '  if (v->k2 && strcmp(v->k2, property_key) == 0) { return v->v2; }',
     '  if (v->k3 && strcmp(v->k3, property_key) == 0) { return v->v3; }',
@@ -26122,13 +26153,14 @@ function __runtime_emitters__emitSharedRuntimeFallbackHelpersCpp(tree, compileCo
     '  if (v->k6 && strcmp(v->k6, property_key) == 0) { return v->v6; }',
     '  if (v->k7 && strcmp(v->k7, property_key) == 0) { return v->v7; }',
     '  if (v->k8 && strcmp(v->k8, property_key) == 0) { return v->v8; }',
+    '  if (v->tag != 1) { return 0; }',
     '  for (int i = 0; i < v->b; i++) { const char* ek = (const char*)v->items[i * 2]; if (ek && strcmp(ek, property_key) == 0) { return v->items[i * 2 + 1]; } }',
     '  return 0;',
     '}',
     "static int __maia_runtime_value_has_property(void* value, void* key) {",
     "  __maia_runtime_value* v = (__maia_runtime_value*)value;",
     "  const char* property_key = (const char*)key;",
-    "  if (!v || !property_key || v->tag != 1) { return 0; }",
+    "  if (!v || !property_key || (v->tag != 1 && v->tag != 2)) { return 0; }",
     "  if (v->k1 && strcmp(v->k1, property_key) == 0) { return 1; }",
     "  if (v->k2 && strcmp(v->k2, property_key) == 0) { return 1; }",
     "  if (v->k3 && strcmp(v->k3, property_key) == 0) { return 1; }",
@@ -26137,6 +26169,7 @@ function __runtime_emitters__emitSharedRuntimeFallbackHelpersCpp(tree, compileCo
     "  if (v->k6 && strcmp(v->k6, property_key) == 0) { return 1; }",
     "  if (v->k7 && strcmp(v->k7, property_key) == 0) { return 1; }",
     "  if (v->k8 && strcmp(v->k8, property_key) == 0) { return 1; }",
+    "  if (v->tag != 1) { return 0; }",
     "  for (int i = 0; i < v->b; i++) { const char* ek = (const char*)v->items[i * 2]; if (ek && strcmp(ek, property_key) == 0) { return 1; } }",
     "  return 0;",
     "}",
@@ -26147,6 +26180,10 @@ function __runtime_emitters__emitSharedRuntimeFallbackHelpersCpp(tree, compileCo
     '    int new_len = (int)property_value;',
     '    if (new_len < 0) { new_len = 0; }',
     '    if (new_len <= v->a) { v->a = new_len; }',
+    '    return 0;',
+    '  }',
+    '  if (v->tag == 2) {',
+    '    if (strcmp(key, "index") == 0) { v->k1 = (char*)key; v->v1 = property_value; }',
     '    return 0;',
     '  }',
     '  if (v->tag != 1) { return 0; }',
@@ -30837,12 +30874,17 @@ function __cpp_emitters__emitClosureImplementationsCpp(compileContext) {
         if (cap.isBoxed) {
           bodyLines.push(`  int* __cell_${cap.name} = (int*)__maia_env_arr[${i | 0}];`);
           compileContext.inlineIdentifierExpressions.set(cap.name, `__cell_${cap.name}[0]`);
+          compileContext.localVariables.set(cap.name, 'int');
+          compileContext.polymorphicIntVars.add(cap.name);
+        } else if (cap.isThis && cap.className) {
+          bodyLines.push(`  ${cap.className}* self = (${cap.className}*)__maia_env_arr[${i | 0}];`);
+          compileContext.localVariables.set('self', `${cap.className}*`);
         } else {
           bodyLines.push(`  int __cap_${cap.name} = __maia_env_arr[${i | 0}];`);
           compileContext.inlineIdentifierExpressions.set(cap.name, `__cap_${cap.name}`);
+          compileContext.localVariables.set(cap.name, 'int');
+          compileContext.polymorphicIntVars.add(cap.name);
         }
-        compileContext.localVariables.set(cap.name, 'int');
-        compileContext.polymorphicIntVars.add(cap.name);
       }
     }
 
@@ -30906,9 +30948,24 @@ function __cpp_emitters__emitClosureImplementationsCpp(compileContext) {
     compileContext.currentClosureSelf = prevClosureSelf;
     compileContext.polymorphicIntVars = prevPolymorphicIntVars;
 
+    let bodyText = bodyLines.join('\n');
+    const thisCap = Array.isArray(c.captures)
+      ? c.captures.find((cap) => cap && cap.isThis && cap.className)
+      : null;
+    if (thisCap) {
+      bodyText = bodyText.replace(
+        new RegExp("\\bthis->([A-Za-z_][A-Za-z0-9_]*)\\s*\\(", "g"),
+        (_, methodName) => `${__cpp_emitters__getClassMethodWrapperName(thisCap.className, methodName)}(self, `
+      );
+      bodyText = bodyText.replace(
+        new RegExp("\\bthis->([A-Za-z_][A-Za-z0-9_]*)\\b(?!\\s*\\()", "g"),
+        'self->$1'
+      );
+    }
+
     impls.push(
       `static ${retType} __maia_closure_impl_${c.fnId}(${paramDecls.join(', ')}) {\n`
-      + `${bodyLines.join('\n')}\n`
+      + `${bodyText}\n`
       + `}`
     );
   }

@@ -46,8 +46,10 @@ function walk(node, visit) {
   }
 
   const stack = [node];
-  while (stack.length > 0) {
+  let stackCount = 1;
+  while (stackCount > 0) {
     const current = stack.pop();
+    stackCount -= 1;
     if (!current || typeof current !== 'object') {
       continue;
     }
@@ -56,6 +58,7 @@ function walk(node, visit) {
     if (Array.isArray(children)) {
       for (let i = children.length - 1; i >= 0; i -= 1) {
         stack.push(children[i]);
+        stackCount += 1;
       }
     }
   }
