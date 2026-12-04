@@ -61,6 +61,7 @@
     "build:parser": "node compiler/build.js",
     "build:wasm": "node tools/wasm/build_wasm.js",
     "test:wasm": "node tools/wasm/run_wasm_tests.js",
+    "test:vfs": "node tools/wasm/test_vfs_compiler.js",
     "test:bootstrap": "node tools/wasm/test_bootstrap.js",
     "compile": "node bin/webjs.js",
     "dist:es8": "node compiler/examples/build_test_dist.js"
