@@ -326,7 +326,14 @@ function collectReferencedIdentifiersDirect(bodyNode, helpers) {
   const refs = new Set();
 
   function visit(node) {
-    if (!node || node.kind !== 'nonterminal') {
+    if (!node) return;
+    if (node.kind === 'terminal') {
+      if (node.token === 'TOKEN_this') {
+        refs.add('self');
+      }
+      return;
+    }
+    if (node.kind !== 'nonterminal') {
       return;
     }
     if (node.name === 'functionDeclaration'
@@ -443,9 +450,16 @@ function discoverNestedScopes(curr, isRoot, parentCallExpr, parentVarDeclName, s
     nextVarDeclName = parentVarDeclName;
   }
   const children = curr.children || [];
+  let prevClassName = state.currentClassName;
+  if (curr.name === 'classDeclaration') {
+    const bi = children.find((c) => c && c.kind === 'nonterminal' && (c.name === 'bindingIdentifier' || c.name === 'identifier'));
+    const clsName = bi ? ast_utils.findFirstIdentifierValue(bi) : null;
+    if (clsName) state.currentClassName = clsName;
+  }
   for (let i = 0; i < children.length; i += 1) {
     discoverNestedScopes(children[i], false, nextCallExpr, nextVarDeclName, scope, bodyOrNode, isProgram, state);
   }
+  state.currentClassName = prevClassName;
 }
 
 function buildScopeNode(node, parentScope, isProgram, isTopLevelDecl, state) {
@@ -484,6 +498,11 @@ function buildScopeNode(node, parentScope, isProgram, isTopLevelDecl, state) {
   for (const localName of locals) {
     ownVars.add(localName);
   }
+  let selfClassName = null;
+  if (!isProgram && node.name === 'methodDefinition' && state.currentClassName) {
+    ownVars.add('self');
+    selfClassName = state.currentClassName;
+  }
 
   const scope = {
     node,
@@ -493,6 +512,7 @@ function buildScopeNode(node, parentScope, isProgram, isTopLevelDecl, state) {
     isAsync: Boolean(node && (node.name === 'asyncArrowFunction' || node.name === 'asyncFunctionDeclaration' || node.name === 'asyncFunctionExpression')),
     fnId,
     selfName,
+    selfClassName,
     params,
     paramSet: new Set(params),
     locals,
@@ -612,6 +632,8 @@ function analyzeClosures(tree, compileContext, helpers) {
         name,
         defScope,
         isBoxed,
+        isThis: name === 'self' && Boolean(defScope.selfClassName),
+        className: name === 'self' ? (defScope.selfClassName || null) : null,
         slotIndex: captureList.length
       });
     }

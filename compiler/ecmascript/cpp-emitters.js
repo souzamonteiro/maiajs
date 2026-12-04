@@ -41,12 +41,17 @@ function emitClosureImplementationsCpp(compileContext) {
         if (cap.isBoxed) {
           bodyLines.push(`  int* __cell_${cap.name} = (int*)__maia_env_arr[${i | 0}];`);
           compileContext.inlineIdentifierExpressions.set(cap.name, `__cell_${cap.name}[0]`);
+          compileContext.localVariables.set(cap.name, 'int');
+          compileContext.polymorphicIntVars.add(cap.name);
+        } else if (cap.isThis && cap.className) {
+          bodyLines.push(`  ${cap.className}* self = (${cap.className}*)__maia_env_arr[${i | 0}];`);
+          compileContext.localVariables.set('self', `${cap.className}*`);
         } else {
           bodyLines.push(`  int __cap_${cap.name} = __maia_env_arr[${i | 0}];`);
           compileContext.inlineIdentifierExpressions.set(cap.name, `__cap_${cap.name}`);
+          compileContext.localVariables.set(cap.name, 'int');
+          compileContext.polymorphicIntVars.add(cap.name);
         }
-        compileContext.localVariables.set(cap.name, 'int');
-        compileContext.polymorphicIntVars.add(cap.name);
       }
     }
 
@@ -110,9 +115,24 @@ function emitClosureImplementationsCpp(compileContext) {
     compileContext.currentClosureSelf = prevClosureSelf;
     compileContext.polymorphicIntVars = prevPolymorphicIntVars;
 
+    let bodyText = bodyLines.join('\n');
+    const thisCap = Array.isArray(c.captures)
+      ? c.captures.find((cap) => cap && cap.isThis && cap.className)
+      : null;
+    if (thisCap) {
+      bodyText = bodyText.replace(
+        new RegExp("\\bthis->([A-Za-z_][A-Za-z0-9_]*)\\s*\\(", "g"),
+        (_, methodName) => `${getClassMethodWrapperName(thisCap.className, methodName)}(self, `
+      );
+      bodyText = bodyText.replace(
+        new RegExp("\\bthis->([A-Za-z_][A-Za-z0-9_]*)\\b(?!\\s*\\()", "g"),
+        'self->$1'
+      );
+    }
+
     impls.push(
       `static ${retType} __maia_closure_impl_${c.fnId}(${paramDecls.join(', ')}) {\n`
-      + `${bodyLines.join('\n')}\n`
+      + `${bodyText}\n`
       + `}`
     );
   }

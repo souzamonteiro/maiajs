@@ -490,7 +490,9 @@ function createPortableWasmHost(options = {}) {
     const { instance } = await WebAssembly.instantiate(wasmBytes, { env, wasi_snapshot_preview1 });
     instRef = instance;
     memRef = instance.exports.memory;
-    memRef.grow(64);
+    if (memRef) {
+      memRef.grow(64);
+    }
     try {
       if (typeof instance.exports.main === 'function') instance.exports.main();
     } catch {
@@ -562,4 +564,42 @@ function createPortableWasmHost(options = {}) {
   return { vfs, instantiate, compileJs, readCStr, writeCStr, wasmValToJs };
 }
 
-module.exports = { createMemoryVfs, createPortableWasmHost };
+async function compileJsPipelineWasm(options = {}) {
+  const fsModule = require('fs');
+  const pathModule = require('path');
+  const inputFile = options.inputFile;
+  if (!inputFile) {
+    throw new Error('compileJsPipelineWasm requires options.inputFile');
+  }
+  const jsWasm = options.jsWasm || fsModule.readFileSync(pathModule.resolve(__dirname, '../../dist/maiajs_bundle.wasm'));
+  const cppWasm = options.cppWasm || fsModule.readFileSync(pathModule.resolve(__dirname, '../../../maiacpp/dist/maiacpp_bundle.wasm'));
+  const cWasm = options.cWasm || fsModule.readFileSync(pathModule.resolve(__dirname, '../../../maiac/dist/maiac_bundle.wasm'));
+  const watWasm = options.watWasm || fsModule.readFileSync(pathModule.resolve(__dirname, '../../../maiawasm/dist/maiawasm_bundle.wasm'));
+
+  const jsHost = createPortableWasmHost({
+    fs: options.fs || options.vfs,
+    argv: options.argv || ['maiajs', '--file', inputFile],
+    env: options.env || {}
+  });
+  const { cpp, ir } = await jsHost.compileJs(jsWasm, inputFile, {
+    ...(options.compileOptions || {}),
+    emitCpp: true
+  });
+
+  const cppHost = createPortableWasmHost();
+  const cppRes = await cppHost.instantiate(cppWasm);
+  const cOut = cppHost.readCStr(cppRes.instance.exports.compileCppToC__i(cppHost.writeCStr(cpp)));
+
+  const cHost = createPortableWasmHost();
+  const cRes = await cHost.instantiate(cWasm);
+  const watOut = cHost.readCStr(cRes.instance.exports.compileCToWat__i(cHost.writeCStr(cOut)));
+
+  const watHost = createPortableWasmHost();
+  const watRes = await watHost.instantiate(watWasm);
+  const binValPtr = watRes.instance.exports.assembleWat__i(watHost.writeCStr(watOut));
+  const wasm = new Uint8Array(watHost.wasmValToJs(binValPtr));
+
+  return { cpp, c: cOut, wat: watOut, wasm, ir };
+}
+
+module.exports = { createMemoryVfs, createPortableWasmHost, compileJsPipelineWasm };

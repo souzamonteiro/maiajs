@@ -1540,7 +1540,7 @@ function collectLambdaCaptureNames(node, compileContext) {
       return;
     }
 
-    if (current.name === 'propertyName') {
+    if (current.name === 'propertyName' || current.name === 'propertyIdentifierName') {
       return;
     }
 

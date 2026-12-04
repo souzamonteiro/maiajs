@@ -45,12 +45,18 @@ function walk(node, visit) {
     return;
   }
 
-  visit(node);
-
-  const children = node.children;
-  if (Array.isArray(children)) {
-    for (let i = 0; i < children.length; i += 1) {
-      walk(children[i], visit);
+  const stack = [node];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (!current || typeof current !== 'object') {
+      continue;
+    }
+    visit(current);
+    const children = current.children;
+    if (Array.isArray(children)) {
+      for (let i = children.length - 1; i >= 0; i -= 1) {
+        stack.push(children[i]);
+      }
     }
   }
 }
