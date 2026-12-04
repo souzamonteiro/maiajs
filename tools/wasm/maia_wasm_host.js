@@ -379,7 +379,18 @@ function createPortableWasmHost(options = {}) {
         return writeCStr(JSON.stringify(readCStr(p)));
       };
       if (k === '__Date__now') return () => Date.now();
+      if (k === '__parseInt') return (sPtr, radix) => {
+        const s = typeof sPtr === 'number' ? (sPtr >= 1024 ? readCStr(sPtr) : String(sPtr)) : String(sPtr);
+        const r = radix ? Number(radix) | 0 : undefined;
+        const v = parseInt(s, r);
+        return Number.isNaN(v) ? 0 : (v | 0);
+      };
       if (k === '__maia_js_trim') return (sPtr) => writeCStr(readCStr(sPtr).trim());
+      if (k === '__maia_js_padStart') return (sPtr, len, padPtr) => {
+        const s = readCStr(sPtr);
+        const pad = padPtr ? readCStr(Number(padPtr)) : ' ';
+        return writeCStr(s.padStart(Number(len) | 0, pad));
+      };
       if (k === '__maia_js_split') return (sPtr, sepPtr) => {
         const s = readCStr(sPtr);
         const sep = sepPtr ? readCStr(Number(sepPtr)) : '';
