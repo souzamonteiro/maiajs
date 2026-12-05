@@ -55,6 +55,18 @@ const nativeRuntimeBlock = [
   '  dest[i] = 0;',
   '  return dest;',
   '}',
+  'static int __maia_exc_depth = 0;',
+  'static int __maia_exc_active_flag = 0;',
+  'static int __maia_exc_type_val = 0;',
+  'static void* __maia_exc_data_val = 0;',
+  'void __exc_push(void) { __maia_exc_depth++; }',
+  'void __exc_pop(void) { if (__maia_exc_depth > 0) __maia_exc_depth--; }',
+  'int __exc_active(void) { return __maia_exc_active_flag; }',
+  'int __exc_type(void) { return __maia_exc_type_val; }',
+  'void* __exc_data(void) { return __maia_exc_data_val; }',
+  'void __exc_throw(int type, void* data) { __maia_exc_active_flag = 1; __maia_exc_type_val = type; __maia_exc_data_val = data; }',
+  'void __exc_clear(void) { __maia_exc_active_flag = 0; __maia_exc_type_val = 0; __maia_exc_data_val = 0; }',
+  'int __exc_matches(int thrown_type, int catch_type) { return (catch_type == 0 || thrown_type == catch_type) ? 1 : 0; }',
 ].join('\n');
 
 const maiaregexDirCandidates = [
@@ -162,6 +174,14 @@ code = code.replace(/^extern\s+void\*\s+__maiaregex__new\([^)]*\);\s*$/gm, '');
 code = code.replace(/^extern\s+int\s+__maiaregex__test\([^)]*\);\s*$/gm, '');
 code = code.replace(/^extern\s+const\s+char\*\s+__maiaregex__replace\([^)]*\);\s*$/gm, '');
 code = code.replace(/^extern\s+void\*\s+__maiaregex__match\([^)]*\);\s*$/gm, '');
+code = code.replace(/^extern\s+void\s+__exc_push\([^)]*\);\s*$/gm, '');
+code = code.replace(/^extern\s+void\s+__exc_pop\([^)]*\);\s*$/gm, '');
+code = code.replace(/^extern\s+int\s+__exc_active\([^)]*\);\s*$/gm, '');
+code = code.replace(/^extern\s+int\s+__exc_type\([^)]*\);\s*$/gm, '');
+code = code.replace(/^extern\s+void\*\s+__exc_data\([^)]*\);\s*$/gm, '');
+code = code.replace(/^extern\s+void\s+__exc_throw\([^)]*\);\s*$/gm, '');
+code = code.replace(/^extern\s+void\s+__exc_clear\([^)]*\);\s*$/gm, '');
+code = code.replace(/^extern\s+int\s+__exc_matches\([^)]*\);\s*$/gm, '');
 
 const marker = '/* Runtime interface */';
 const fullBlock = `${nativeRuntimeBlock}\n${nativeRegexBridgeBlock}`;

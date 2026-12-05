@@ -28,7 +28,7 @@ async function main() {
   const { instance } = await execHost.instantiate(wasm);
   assert.strictEqual(typeof instance.exports.add__ii, 'function', 'Expected add__ii export');
   assert.strictEqual(typeof instance.exports.main, 'function', 'Expected main export');
-  instance.exports.main();
+  assert.strictEqual(instance.exports.main(), 42, 'Expected main() === 42');
   console.log(`[full-wasm-pipeline] PASS (cpp=${cpp.length}B, c=${c.length}B, wat=${wat.length}B, wasm=${wasm.length}B)`);
 }
 

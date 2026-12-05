@@ -307,6 +307,7 @@ function createPortableWasmHost(options = {}) {
       if (k === '__console__log') return (ptr) => stdoutWrite(`[WASM LOG] ${readCStr(ptr)}\n`);
       if (k === '__console__error') return (ptr) => stderrWrite(`[WASM ERR] ${readCStr(ptr)}\n`);
       if (k === '__process__exit') return (code) => { throw new Error(`EXIT:${code}`); };
+      if (k === '__process__cwd') return () => writeCStr('/');
       if (k === '__process__stderr__write') return (ptr) => stderrWrite(readCStr(ptr));
       if (k === '__fs__existsSync') return (ptr) => (vfs.existsSync(readCStr(ptr)) ? 1 : 0);
       if (k === '__fs__mkdirSync') return (ptr) => { vfs.mkdirSync(readCStr(ptr), { recursive: true }); return 0; };
@@ -357,8 +358,15 @@ function createPortableWasmHost(options = {}) {
         if (maxLen > 0) mem[bufPtr + n] = 0;
         return enc.length;
       };
-      if (k === '__exc_push' || k === '__exc_pop' || k === '__exc_clear') return () => {};
-      if (k === '__exc_active') return () => 0;
+      if (k === '__exc_push') return () => { env._excDepth = (env._excDepth || 0) + 1; };
+      if (k === '__exc_pop') return () => { if ((env._excDepth || 0) > 0) env._excDepth--; };
+      if (k === '__exc_active') return () => (env._excActive || 0);
+      if (k === '__exc_type') return () => (env._excType || 0);
+      if (k === '__exc_data') return () => (env._excData || 0);
+      if (k === '__exc_throw') return (t, d) => { env._excActive = 1; env._excType = t | 0; env._excData = d | 0; };
+      if (k === '__exc_clear') return () => { env._excActive = 0; env._excType = 0; env._excData = 0; };
+      if (k === '__exc_matches') return (t, c) => ((c === 0 || (t | 0) === (c | 0)) ? 1 : 0);
+      if (k === '__new__Error') return (msgPtr) => msgPtr;
       if (k === '__new__WeakMap') return () => instRef.exports.maia_map_new__pv(0);
       if (k === '__Boolean') return (x) => (x ? 1 : 0);
       if (k === '__Number') return (p) => {
