@@ -30201,7 +30201,11 @@ struct Lexer {
   int _bucketsReady;
   int _firstCharBuckets;
   int _hasParenComment;
-  int _pureWsMask;
+  int _hasPureWs;
+  int _wsCr;
+  int _wsLf;
+  int _wsSpace;
+  int _wsTab;
   int charClassDepth;
   int input;
   int position;
@@ -30220,7 +30224,11 @@ void Lexer_ctor_init(Lexer* self, int input) {
   self->templateBraceDepthStack = __maia_arr_literal0();
   self->_bucketsReady = 0;
   self->_firstCharBuckets = 0;
-  self->_pureWsMask = 0;
+  self->_hasPureWs = 0;
+  self->_wsSpace = 0;
+  self->_wsTab = 0;
+  self->_wsLf = 0;
+  self->_wsCr = 0;
   self->_hasParenComment = 0;
   void* __maia_arr_builder_tmp1394 = __maia_arr_builder_begin();
   void* __maia_arr_value_tmp25 = (void*)(__maia_obj_literal2((char*)"type", (long)("TOKEN__7B_"), (char*)"regex", (long)(__maiaregex__new("^\\\173", ""))));
@@ -30607,7 +30615,7 @@ int Lexer_meth_priv_extractLiteral(Lexer* self, int src, int ignoreCase) {
                         if ((((__maia_logical_tmp4342 != 0)) ? __maia_logical_tmp4342 : !((int)(Lexer_meth_priv_isHexDigit(self, __maia_str_charCodeAt((const char*)(src), (int)(i + 2))))))) {
                           return (int)("");
                         }
-                        ch = __String__fromCharCode((int)((int)(Lexer_meth_priv_hexVal(self, __maia_str_charCodeAt((const char*)(src), (int)(i + 1)))) << (int)(4)) | (int)(Lexer_meth_priv_hexVal(self, __maia_str_charCodeAt((const char*)(src), (int)(i + 2)))));
+                        ch = __String__fromCharCode(Lexer_meth_priv_hexVal(self, __maia_str_charCodeAt((const char*)(src), (int)(i + 1))) * 16 + Lexer_meth_priv_hexVal(self, __maia_str_charCodeAt((const char*)(src), (int)(i + 2))));
                         i += 2;
                       }
                     }
@@ -30627,7 +30635,7 @@ int Lexer_meth_priv_extractLiteral(Lexer* self, int src, int ignoreCase) {
                                 if (!((int)(Lexer_meth_priv_isHexDigit(self, hc)))) {
                                   return (int)("");
                                 }
-                                u = (int)((int)(u) << (int)(4)) | (int)(Lexer_meth_priv_hexVal(self, hc));
+                                u = u * 16 + Lexer_meth_priv_hexVal(self, hc);
                               }
                             }
                           }
@@ -30882,7 +30890,7 @@ int Lexer_meth_priv_analyzeLeadingChars(Lexer* self, int src, int ignoreCase) {
                                   if ((((__maia_logical_tmp4378 != 0)) ? __maia_logical_tmp4378 : !((int)(Lexer_meth_priv_isHexDigit(self, __maia_str_charCodeAt((const char*)(src), (int)(j + 2))))))) {
                                     return (int)(0);
                                   }
-                                  __maia_array_push((void*)(items), (long)((int)((int)(Lexer_meth_priv_hexVal(self, __maia_str_charCodeAt((const char*)(src), (int)(j + 1)))) << (int)(4)) | (int)(Lexer_meth_priv_hexVal(self, __maia_str_charCodeAt((const char*)(src), (int)(j + 2))))));
+                                  __maia_array_push((void*)(items), (long)(Lexer_meth_priv_hexVal(self, __maia_str_charCodeAt((const char*)(src), (int)(j + 1))) * 16 + Lexer_meth_priv_hexVal(self, __maia_str_charCodeAt((const char*)(src), (int)(j + 2)))));
                                   j += 2;
                                 }
                               }
@@ -30902,7 +30910,7 @@ int Lexer_meth_priv_analyzeLeadingChars(Lexer* self, int src, int ignoreCase) {
                                           if (!((int)(Lexer_meth_priv_isHexDigit(self, hc)))) {
                                             return (int)(0);
                                           }
-                                          u = (int)((int)(u) << (int)(4)) | (int)(Lexer_meth_priv_hexVal(self, hc));
+                                          u = u * 16 + Lexer_meth_priv_hexVal(self, hc);
                                         }
                                       }
                                     }
@@ -31084,7 +31092,7 @@ int Lexer_meth_priv_analyzeLeadingChars(Lexer* self, int src, int ignoreCase) {
                     if ((((__maia_logical_tmp4388 != 0)) ? __maia_logical_tmp4388 : !((int)(Lexer_meth_priv_isHexDigit(self, __maia_str_charCodeAt((const char*)(src), (int)(4))))))) {
                       return (int)(0);
                     }
-                    chCode = (int)((int)(Lexer_meth_priv_hexVal(self, __maia_str_charCodeAt((const char*)(src), (int)(3)))) << (int)(4)) | (int)(Lexer_meth_priv_hexVal(self, __maia_str_charCodeAt((const char*)(src), (int)(4))));
+                    chCode = Lexer_meth_priv_hexVal(self, __maia_str_charCodeAt((const char*)(src), (int)(3))) * 16 + Lexer_meth_priv_hexVal(self, __maia_str_charCodeAt((const char*)(src), (int)(4)));
                     nextIdx = 5;
                   }
                 }
@@ -31104,7 +31112,7 @@ int Lexer_meth_priv_analyzeLeadingChars(Lexer* self, int src, int ignoreCase) {
                             if (!((int)(Lexer_meth_priv_isHexDigit(self, hc)))) {
                               return (int)(0);
                             }
-                            u = (int)((int)(u) << (int)(4)) | (int)(Lexer_meth_priv_hexVal(self, hc));
+                            u = u * 16 + Lexer_meth_priv_hexVal(self, hc);
                           }
                         }
                       }
@@ -31238,8 +31246,11 @@ int Lexer_meth_priv_ensureBuckets(Lexer* self) {
   }
   self->_firstCharBuckets = buckets;
   const void* wsCodes = __maia_arr_literal4((long)(32), (long)(9), (long)(10), (long)(13));
-  const void* wsBits = __maia_arr_literal4((long)(1), (long)(2), (long)(4), (long)(8));
-  double wsMask = 0;
+  int hasPureWs = 0;
+  self->_wsSpace = 0;
+  self->_wsTab = 0;
+  self->_wsLf = 0;
+  self->_wsCr = 0;
   {
     double w = 0;
     for (; w < 4; w++) {
@@ -31272,7 +31283,25 @@ int Lexer_meth_priv_ensureBuckets(Lexer* self) {
             double __maia_logical_tmp4416 = (double)(allSkip);
             if ((((__maia_logical_tmp4416 != 0)) ? anyMatches : __maia_logical_tmp4416)) {
               {
-                wsMask |= __maia_runtime_value_get_index((void*)(wsBits), (int)(w));
+                hasPureWs = 1;
+                if (w == 0) {
+                  self->_wsSpace = 1;
+                }
+                else {
+                  if (w == 1) {
+                    self->_wsTab = 1;
+                  }
+                  else {
+                    if (w == 2) {
+                      self->_wsLf = 1;
+                    }
+                    else {
+                      if (w == 3) {
+                        self->_wsCr = 1;
+                      }
+                    }
+                  }
+                }
               }
             }
           }
@@ -31280,7 +31309,7 @@ int Lexer_meth_priv_ensureBuckets(Lexer* self) {
       }
     }
   }
-  self->_pureWsMask = wsMask;
+  self->_hasPureWs = hasPureWs;
   int hasParenComment = 0;
   const void* b40 = __maia_runtime_value_get_index((void*)(buckets), (int)(40));
   {
@@ -31328,7 +31357,11 @@ int Lexer_meth_priv_tokenizeChunk(Lexer* self, int chunk, int baseOffset, int is
   const char* input = (const char*)((((__maia_logical_tmp4421 != 0)) ? __maia_logical_tmp4421 : ""));
   const double len = __maia_runtime_value_length((void*)(input));
   double pos = 0;
-  const double wsMask = self->_pureWsMask;
+  const void* hasPureWs = self->_hasPureWs;
+  const void* wsSpace = self->_wsSpace;
+  const void* wsTab = self->_wsTab;
+  const void* wsLf = self->_wsLf;
+  const void* wsCr = self->_wsCr;
   const void* buckets = self->_firstCharBuckets;
   const void* isGenericNameType = __maia_lambda1();
   __maia_closure_bind((void*)isGenericNameType, 2, 0);
@@ -31336,16 +31369,16 @@ int Lexer_meth_priv_tokenizeChunk(Lexer* self, int chunk, int baseOffset, int is
     {
       double ch = __maia_str_charCodeAt((const char*)(input), (int)(pos));
       double __maia_logical_tmp4422 = (double)(self->charClassDepth == 0);
-      if ((((__maia_logical_tmp4422 != 0)) ? wsMask != 0 : __maia_logical_tmp4422)) {
+      if ((((__maia_logical_tmp4422 != 0)) ? hasPureWs : __maia_logical_tmp4422)) {
         {
           double __maia_logical_tmp4423 = (double)(ch == 32);
           double __maia_logical_tmp4424 = (double)(ch == 9);
           double __maia_logical_tmp4425 = (double)(ch == 10);
           double __maia_logical_tmp4426 = (double)(ch == 13);
-          double __maia_logical_tmp4427 = (double)((((__maia_logical_tmp4423 != 0)) ? (int)(wsMask) & (int)(1) : __maia_logical_tmp4423));
-          double __maia_logical_tmp4428 = (double)((((__maia_logical_tmp4427 != 0)) ? __maia_logical_tmp4427 : (((__maia_logical_tmp4424 != 0)) ? (int)(wsMask) & (int)(2) : __maia_logical_tmp4424)));
-          double __maia_logical_tmp4429 = (double)((((__maia_logical_tmp4428 != 0)) ? __maia_logical_tmp4428 : (((__maia_logical_tmp4425 != 0)) ? (int)(wsMask) & (int)(4) : __maia_logical_tmp4425)));
-          if ((((__maia_logical_tmp4429 != 0)) ? __maia_logical_tmp4429 : (((__maia_logical_tmp4426 != 0)) ? (int)(wsMask) & (int)(8) : __maia_logical_tmp4426))) {
+          void* __maia_logical_tmp4427 = (void*)((((__maia_logical_tmp4423 != 0)) ? wsSpace : __maia_logical_tmp4423));
+          void* __maia_logical_tmp4428 = (void*)((((__maia_logical_tmp4427 != 0)) ? __maia_logical_tmp4427 : (((__maia_logical_tmp4424 != 0)) ? wsTab : __maia_logical_tmp4424)));
+          void* __maia_logical_tmp4429 = (void*)((((__maia_logical_tmp4428 != 0)) ? __maia_logical_tmp4428 : (((__maia_logical_tmp4425 != 0)) ? wsLf : __maia_logical_tmp4425)));
+          if ((((__maia_logical_tmp4429 != 0)) ? __maia_logical_tmp4429 : (((__maia_logical_tmp4426 != 0)) ? wsCr : __maia_logical_tmp4426))) {
             {
               pos++;
               while (pos < len) {
@@ -31355,10 +31388,10 @@ int Lexer_meth_priv_tokenizeChunk(Lexer* self, int chunk, int baseOffset, int is
                   double __maia_logical_tmp4431 = (double)(ch == 9);
                   double __maia_logical_tmp4432 = (double)(ch == 10);
                   double __maia_logical_tmp4433 = (double)(ch == 13);
-                  double __maia_logical_tmp4434 = (double)((((__maia_logical_tmp4430 != 0)) ? (int)(wsMask) & (int)(1) : __maia_logical_tmp4430));
-                  double __maia_logical_tmp4435 = (double)((((__maia_logical_tmp4434 != 0)) ? __maia_logical_tmp4434 : (((__maia_logical_tmp4431 != 0)) ? (int)(wsMask) & (int)(2) : __maia_logical_tmp4431)));
-                  double __maia_logical_tmp4436 = (double)((((__maia_logical_tmp4435 != 0)) ? __maia_logical_tmp4435 : (((__maia_logical_tmp4432 != 0)) ? (int)(wsMask) & (int)(4) : __maia_logical_tmp4432)));
-                  if ((((__maia_logical_tmp4436 != 0)) ? __maia_logical_tmp4436 : (((__maia_logical_tmp4433 != 0)) ? (int)(wsMask) & (int)(8) : __maia_logical_tmp4433))) {
+                  void* __maia_logical_tmp4434 = (void*)((((__maia_logical_tmp4430 != 0)) ? wsSpace : __maia_logical_tmp4430));
+                  void* __maia_logical_tmp4435 = (void*)((((__maia_logical_tmp4434 != 0)) ? __maia_logical_tmp4434 : (((__maia_logical_tmp4431 != 0)) ? wsTab : __maia_logical_tmp4431)));
+                  void* __maia_logical_tmp4436 = (void*)((((__maia_logical_tmp4435 != 0)) ? __maia_logical_tmp4435 : (((__maia_logical_tmp4432 != 0)) ? wsLf : __maia_logical_tmp4432)));
+                  if ((((__maia_logical_tmp4436 != 0)) ? __maia_logical_tmp4436 : (((__maia_logical_tmp4433 != 0)) ? wsCr : __maia_logical_tmp4433))) {
                     {
                       pos++;
                     }
