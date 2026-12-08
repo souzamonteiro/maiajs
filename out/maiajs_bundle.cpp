@@ -31677,7 +31677,7 @@ int Lexer_meth_priv_tokenizeChunk(Lexer* self, int chunk, int baseOffset, int is
                         }
                       }
                     }
-                    __maia_array_push((void*)(candidates), (long)(__maia_obj_literal2((char*)"pattern", (long)(effectivePattern), (char*)"length", (long)(effectiveLen))));
+                    __maia_array_push((void*)(candidates), (long)(__maia_obj_literal2((char*)"pattern", (long)(effectivePattern), (char*)"matchLen", (long)(effectiveLen))));
                     double __maia_logical_tmp4481 = (double)(effectiveLen == bestLen);
                     void* __maia_logical_tmp4482 = (void*)((((__maia_logical_tmp4481 != 0)) ? __maia_runtime_value_get_property((void*)(effectivePattern), (void*)"skip") : __maia_logical_tmp4481));
                     double __maia_logical_tmp4483 = (double)(effectiveLen == bestLen);
@@ -31724,7 +31724,7 @@ int Lexer_meth_priv_tokenizeChunk(Lexer* self, int chunk, int baseOffset, int is
                 if ((((__maia_logical_tmp4494 != 0)) ? __maia_logical_tmp4494 : ((unsigned long)((const char*)(long)(t)) >= 1024 && (unsigned long)(__maia_console_to_cstr_string((const char*)("TOKEN__5D_"))) >= 1024 && strcmp((const char*)(long)(t), __maia_console_to_cstr_string((const char*)("TOKEN__5D_"))) == 0))) {
                   {
                     void* __maia_logical_tmp4495 = (void*)(!((int)(localBest)));
-                    if ((((__maia_logical_tmp4495 != 0)) ? __maia_logical_tmp4495 : __maia_runtime_value_length((void*)(c)) > __maia_runtime_value_length((void*)(localBest)))) {
+                    if ((((__maia_logical_tmp4495 != 0)) ? __maia_logical_tmp4495 : __maia_runtime_value_get_property((void*)(c), (void*)"matchLen") > __maia_runtime_value_get_property((void*)(localBest), (void*)"matchLen"))) {
                       {
                         localBest = c;
                       }
@@ -31737,7 +31737,7 @@ int Lexer_meth_priv_tokenizeChunk(Lexer* self, int chunk, int baseOffset, int is
           if (localBest) {
             {
               bestPattern = __maia_runtime_value_get_property((void*)(localBest), (void*)"pattern");
-              bestLen = __maia_runtime_value_length((void*)(localBest));
+              bestLen = __maia_runtime_value_get_property((void*)(localBest), (void*)"matchLen");
             }
           }
         }
@@ -31759,7 +31759,7 @@ int Lexer_meth_priv_tokenizeChunk(Lexer* self, int chunk, int baseOffset, int is
                 if (__maia_runtime_value_get_property((void*)(__maia_runtime_value_get_property((void*)(c), (void*)"pattern")), (void*)"skip")) {
                   {
                     void* __maia_logical_tmp4502 = (void*)(!((int)(localBest)));
-                    if ((((__maia_logical_tmp4502 != 0)) ? __maia_logical_tmp4502 : __maia_runtime_value_length((void*)(c)) > __maia_runtime_value_length((void*)(localBest)))) {
+                    if ((((__maia_logical_tmp4502 != 0)) ? __maia_logical_tmp4502 : __maia_runtime_value_get_property((void*)(c), (void*)"matchLen") > __maia_runtime_value_get_property((void*)(localBest), (void*)"matchLen"))) {
                       {
                         localBest = c;
                       }
@@ -31772,7 +31772,7 @@ int Lexer_meth_priv_tokenizeChunk(Lexer* self, int chunk, int baseOffset, int is
           if (localBest) {
             {
               bestPattern = __maia_runtime_value_get_property((void*)(localBest), (void*)"pattern");
-              bestLen = __maia_runtime_value_length((void*)(localBest));
+              bestLen = __maia_runtime_value_get_property((void*)(localBest), (void*)"matchLen");
             }
           }
         }
